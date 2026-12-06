@@ -1,12 +1,14 @@
-"""BriefReady backend — FastAPI service.
+"""BriefReady backend — FastAPI service (v2 engine).
 
 POST /analyse {"request": "<pasted client request>"}
 Returns structured JSON: confirmed / unclear / missing items with evidence
-quotes, deliverables checklist, prioritised client questions.
+quotes + confidence, extracted entities (dates, money, numbers, platforms),
+detected project type, deliverables checklist, prioritised client questions.
 
 Extraction: LLM with structured JSON output when LLM_API_KEY is set;
-otherwise a deterministic rule-based fallback so the demo never breaks.
-Gap detection: fixed rule-based checklist (independent of the LLM).
+otherwise a deterministic rule-based engine (clause-level splitting,
+entity extraction, vague-term detection with confidence scoring).
+Gap detection: fixed rule-based checklist + project-type-specific gaps.
 No data is stored; the service is stateless.
 """
 import json
@@ -18,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-app = FastAPI(title="BriefReady API")
+app = FastAPI(title="BriefReady API", version="2.0")
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
@@ -32,67 +34,132 @@ VAGUE_TERMS = [
     "trendy", "eye-catching", "robust", "world-class", "cutting-edge",
     "state-of-the-art", "top-notch", "engaging", "compelling", "powerful",
     "flexible", "scalable", "latest", "beautiful", "smooth", "rich",
+    "minimal", "clean", "elegant", "awesome", "great", "perfect",
+    "hurry", "urgent", "immediately", "quickly", "in time", "on time",
+    "before the festival", "festival rush", "some", "few", "many",
+    "proper", "properly", "well", "fully", "completely", "everything",
+    "anything", "stuff", "things", "etcetera", "whatever",
 ]
 
-# A deadline only counts as settled when a concrete date is given
-# ("before the festival rush" is exactly the vagueness BriefReady must flag).
 DATE_PATTERN = re.compile(
     r"(\b\d{1,2}\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b"
     r"|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b"
     r"|\b\d{1,2}/\d{1,2}(/\d{2,4})?\b|\b20\d{2}\b)", re.I)
+MONEY_PATTERN = re.compile(r"(₹|rs\.?|inr|rupees?)\s*[\d,]+(\.\d+)?\s*(k|lakh|lakhs|crore|cr)?", re.I)
+NUMBER_PATTERN = re.compile(r"\b\d+(\.\d+)?\s*(%|users?|customers?|students?|items?|products?|pages?|days?|weeks?|months?|batches|classes)?\b", re.I)
+PLATFORMS = ["website", "web app", "android", "ios", "iphone", "whatsapp",
+             "sms", "telegram", "instagram", "facebook", "desktop", "mobile app"]
 
-# Fixed gap checklist: (key, keywords that indicate it is settled, question)
-# "deadline" is special-cased in gap_check() via DATE_PATTERN.
+# (key, settled-keywords, question, priority 1=blocking 2=important 3=normal)
 GAP_CHECKLIST = [
-    ("deadline", [],
-     "What is the exact deadline or launch date?"),
+    ("deadline", [], "What is the exact deadline or launch date?", 1),
     ("budget", ["budget", "rs", "₹", "inr", "cost", "quote"],
-     "What is the budget for this project?"),
+     "What is the budget for this project?", 1),
+    ("platform", ["website", "app", "android", "ios", "whatsapp", "sms", "web"],
+     "Which platform should this run on (website, app, WhatsApp, SMS)?", 1),
+    ("definition_of_done", ["done", "complete", "final", "ready", "finished"],
+     "How will we know the work is complete and acceptable?", 1),
     ("content", ["content", "text", "photos", "images", "menu", "details", "data"],
-     "Who will provide the content (text, photos, prices) and keep it updated?"),
+     "Who will provide the content (text, photos, prices) and keep it updated?", 2),
     ("users", ["users", "customers", "students", "parents", "staff", "people",
                "members", "patients", "clients", "guests", "visitors", "employees"],
-     "Who exactly will use this, and how many users are expected?"),
-    ("platform", ["website", "app", "android", "ios", "whatsapp", "sms", "web"],
-     "Which platform should this run on (website, app, WhatsApp, SMS)?"),
+     "Who exactly will use this, and how many users are expected?", 2),
     ("payment", ["payment", "pay online", "upi", "cash", "card"],
-     "How will payments be handled, if any?"),
+     "How will payments be handled, if any?", 2),
     ("delivery", ["delivery", "pickup", "deliver", "shipping"],
-     "Is it delivery, pickup, or both?"),
+     "Is it delivery, pickup, or both?", 2),
     ("login", ["login", "sign in", "account", "register"],
-     "Do users need accounts/login, or should it work without sign-in?"),
-    ("definition_of_done", ["done", "complete", "final", "ready", "finished"],
-     "How will we know the work is complete and acceptable?"),
+     "Do users need accounts/login, or should it work without sign-in?", 3),
     ("language", ["english", "hindi", "marathi", "language"],
-     "Which language(s) should the product use?"),
+     "Which language(s) should the product use?", 3),
 ]
+
+PROJECT_TYPES = {
+    "ecommerce": (["shop", "store", "order", "buy", "sell", "cart", "product", "bakery", "cake"],
+                  [("catalogue", "Who maintains the product catalogue, prices and stock?"),
+                   ("returns", "What is the return/refund policy for orders?")]),
+    "booking": (["book", "appointment", "salon", "clinic", "schedule", "slot"],
+                [("cancellation", "What are the cancellation/reschedule rules?"),
+                 ("reminders", "Should customers get reminders before their slot?")]),
+    "education": (["class", "student", "school", "coaching", "course", "fees", "batch"],
+                  [("records", "Where are student/fee records maintained today?"),
+                   ("privacy", "How will student/parent contact details be protected?")]),
+    "portfolio": (["portfolio", "photographer", "designer", "artist", "freelancer"],
+                  [("gallery", "How many works/photos should be shown, and in what order?"),
+                   ("contact", "How should clients contact you (form, WhatsApp, email)?")]),
+    "website": (["website", "web", "site", "page"],
+                [("pages", "Which exact pages are needed (Home, About, Contact…)?"),
+                 ("domain", "Do you already have a domain and hosting?")]),
+    "mobile_app": (["app", "android", "ios", "iphone"],
+                   [("stores", "Should the app be published on Play Store / App Store?"),
+                    ("offline", "Must the app work without internet?")]),
+}
 
 
 class AnalyseIn(BaseModel):
     request: str
 
 
-def rule_based_extract(text: str) -> dict:
+def split_clauses(text: str) -> list:
+    """Split into sentences, then into clauses on commas/and/but so a vague
+    tail does not poison a clear requirement in the same sentence."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
-    confirmed, unclear = [], []
+    clauses = []
     for s in sentences:
-        hits = [t for t in VAGUE_TERMS if re.search(rf"\b{re.escape(t)}\b", s.lower())]
+        parts = [p.strip() for p in re.split(r",\s+|\s+and\s+|\s+but\s+", s) if p.strip()]
+        clauses.extend(parts if len(parts) > 1 else [s])
+    return clauses
+
+
+def extract_entities(text: str) -> dict:
+    low = text.lower()
+    return {
+        "dates": [m.group(0) for m in DATE_PATTERN.finditer(text)],
+        "money": [m.group(0) for m in MONEY_PATTERN.finditer(text)],
+        "numbers": [m.group(0).strip() for m in NUMBER_PATTERN.finditer(text)][:12],
+        "platforms": sorted({p for p in PLATFORMS if p in low}),
+    }
+
+
+def detect_project_type(text: str) -> str:
+    low = text.lower()
+    best, best_score = "general", 0
+    for name, (keywords, _) in PROJECT_TYPES.items():
+        score = sum(1 for k in keywords if k in low)
+        if score > best_score:
+            best, best_score = name, score
+    return best
+
+
+def rule_based_extract(text: str) -> dict:
+    confirmed, unclear = [], []
+    for clause in split_clauses(text):
+        hits = [t for t in VAGUE_TERMS if re.search(rf"\b{re.escape(t)}\b", clause.lower())]
+        # Confidence: concrete entities raise it; vague terms lower it.
+        concrete = bool(DATE_PATTERN.search(clause) or MONEY_PATTERN.search(clause)
+                        or re.search(r"\d", clause))
         if hits:
-            unclear.append({"text": s, "evidence": s, "vague_terms": hits})
+            unclear.append({"text": clause, "evidence": clause, "vague_terms": hits,
+                            "confidence": 0.35 if not concrete else 0.55})
         else:
-            confirmed.append({"text": s, "evidence": s})
+            confirmed.append({"text": clause, "evidence": clause,
+                              "confidence": 0.95 if concrete else 0.8})
     return {"confirmed": confirmed, "unclear": unclear}
 
 
-def gap_check(text: str) -> list:
+def gap_check(text: str, project_type: str) -> list:
     low = text.lower()
     missing = []
-    for key, keywords, question in GAP_CHECKLIST:
+    for key, keywords, question, priority in GAP_CHECKLIST:
         if key == "deadline":
             if not DATE_PATTERN.search(text):
-                missing.append({"key": key, "question": question})
+                missing.append({"key": key, "question": question, "priority": priority})
         elif not any(k in low for k in keywords):
-            missing.append({"key": key, "question": question})
+            missing.append({"key": key, "question": question, "priority": priority})
+    if project_type in PROJECT_TYPES:
+        for key, question in PROJECT_TYPES[project_type][1]:
+            missing.append({"key": key, "question": question, "priority": 2})
+    missing.sort(key=lambda m: m["priority"])
     return missing
 
 
@@ -102,7 +169,7 @@ def llm_extract(text: str) -> dict | None:
         return None
     prompt = (
         "Analyse this client project request. Return ONLY JSON with keys "
-        '"confirmed" and "unclear". Each item: {"text": "...", "evidence": "<exact quote from request>"}. '
+        '"confirmed" and "unclear". Each item: {"text": "...", "evidence": "<exact quote from request>", "confidence": 0.0-1.0}. '
         "Confirmed = stated clearly. Unclear = mentioned but vague (also include \"vague_terms\": [...]). "
         "Never invent requirements not in the text.\n\nREQUEST:\n" + text
     )
@@ -126,14 +193,15 @@ def llm_extract(text: str) -> dict | None:
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "engine": "v2"}
 
 
 @app.post("/analyse")
 def analyse(payload: AnalyseIn):
     text = payload.request.strip()
     extracted = llm_extract(text) or rule_based_extract(text)
-    missing = gap_check(text)
+    project_type = detect_project_type(text)
+    missing = gap_check(text, project_type)
     questions = [m["question"] for m in missing]
     for u in extracted.get("unclear", []):
         terms = ", ".join(u.get("vague_terms", [])) or "this wording"
@@ -141,8 +209,13 @@ def analyse(payload: AnalyseIn):
     checklist = [
         {"item": c["text"], "done": False} for c in extracted.get("confirmed", [])
     ]
+    total = len(extracted.get("confirmed", [])) + len(extracted.get("unclear", [])) + len(missing)
+    readiness = round(len(extracted.get("confirmed", [])) / total * 100) if total else 0
     return {
         "original_request": text,
+        "project_type": project_type,
+        "entities": extract_entities(text),
+        "readiness_score": readiness,
         "confirmed": extracted.get("confirmed", []),
         "unclear": extracted.get("unclear", []),
         "missing": missing,
