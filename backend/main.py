@@ -177,11 +177,12 @@ def llm_extract(text: str) -> dict | None:
         "Rewrite 'text' as a clean requirement (e.g. 'WhatsApp ordering for cakes'), keep 'evidence' verbatim. "
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
-    models = [os.environ.get("LLM_MODEL", "gemini-3.8-flash"),
-              "gemini-3.8-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
+    models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
+              "gemini-2.5-flash", "gemini-3.8-flash", "gemini-1.5-flash"]
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2,
+                             "thinkingConfig": {"thinkingBudget": 0}},
     }).encode()
     last_err = None
     for model in dict.fromkeys(models):
@@ -191,7 +192,7 @@ def llm_extract(text: str) -> dict | None:
             headers={"x-goog-api-key": key, "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=40) as r:
+            with urllib.request.urlopen(req, timeout=75) as r:
                 data = json.loads(r.read())
             raw = data["candidates"][0]["content"]["parts"][0]["text"]
             parsed = json.loads(raw)
