@@ -191,7 +191,8 @@ def llm_extract(text: str) -> dict | None:
                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                         json={"model": model,
                               "messages": [{"role": "user", "content": prompt}],
-                              "temperature": 0.2, "max_tokens": 1024},
+                              "temperature": 0.2, "max_tokens": 4096,
+                              "reasoning_effort": "low"},
                     )
                 if resp.status_code != 200:
                     last_err = f"HTTP {resp.status_code} ({model}): " + resp.text[:250]
