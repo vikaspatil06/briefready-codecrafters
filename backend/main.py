@@ -309,6 +309,17 @@ def llmtest():
     key = os.environ.get("LLM_API_KEY")
     if not key:
         return {"error": "no key set"}
+    if key.startswith("gsk_"):
+        try:
+            with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+                resp = client.get("https://api.groq.com/openai/v1/models",
+                                  headers={"Authorization": f"Bearer {key}"})
+            if resp.status_code != 200:
+                return {"status": resp.status_code, "body": resp.text[:400]}
+            ids = [m.get("id", "") for m in resp.json().get("data", [])]
+            return {"count": len(ids), "models": ids}
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"[:300]}
     try:
         with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
             resp = client.get(
