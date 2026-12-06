@@ -201,6 +201,7 @@ function App(){
         <div className="stat"><b style={{color:"#dc2626"}}>{result.missing.length}</b><span>Missing decisions</span></div>
         <div className="stat"><b style={{color:"#4f46e5"}}>{result.client_questions.length}</b><span>Client questions</span></div>
         <div className="stat"><Ring value={score}/><span>Brief readiness</span></div>
+        <div className="stat"><b>{result.engine==="ai"?"🤖 AI":"⚙️ Rules"}</b><span>Analysis engine</span></div>
       </div>
 
       <div className="card" style={{marginTop:14}}><h3>📩 Original request</h3><div className="quote">"{result.original_request}"</div></div>
