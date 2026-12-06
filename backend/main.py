@@ -220,6 +220,28 @@ def health():
     return {"status": "ok", "engine": "v2"}
 
 
+@app.get("/llmtest")
+def llmtest():
+    """Diagnostic: list models this key can access (names only, no secrets)."""
+    import httpx
+    key = os.environ.get("LLM_API_KEY")
+    if not key:
+        return {"error": "no key set"}
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+            resp = client.get(
+                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+                headers={"x-goog-api-key": key},
+            )
+        if resp.status_code != 200:
+            return {"status": resp.status_code, "body": resp.text[:400]}
+        names = [m.get("name", "") for m in resp.json().get("models", [])]
+        gen = [n for n in names if "generateContent" in str(resp.json().get("models", []))]
+        return {"count": len(names), "models": names[:60]}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
+
+
 @app.post("/analyse")
 def analyse(payload: AnalyseIn):
     text = payload.request.strip()
