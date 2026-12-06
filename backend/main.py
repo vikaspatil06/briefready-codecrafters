@@ -250,91 +250,6 @@ def health():
     return {"status": "ok", "engine": "v2"}
 
 
-@app.get("/llmtest3")
-def llmtest3():
-    """Diagnostic: Interactions API tiny test."""
-    import httpx, time
-    key = os.environ.get("LLM_API_KEY")
-    if not key:
-        return {"error": "no key set"}
-    t0 = time.time()
-    try:
-        with httpx.Client(timeout=httpx.Timeout(40.0, connect=10.0)) as client:
-            resp = client.post(
-                "https://generativelanguage.googleapis.com/v1beta/interactions",
-                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json={"model": "gemini-flash-latest", "input": "Reply with exactly: OK"},
-            )
-        return {"status": resp.status_code, "after_s": round(time.time() - t0, 2),
-                "body": resp.text[:600]}
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"[:300], "after_s": round(time.time() - t0, 2)}
-
-
-@app.get("/llmtest2")
-def llmtest2():
-    """Diagnostic: tiny streaming generation test."""
-    import httpx, time
-    key = os.environ.get("LLM_API_KEY")
-    if not key:
-        return {"error": "no key set"}
-    t0 = time.time()
-    try:
-        with httpx.Client(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
-            with client.stream(
-                "POST",
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse",
-                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-                json={"contents": [{"parts": [{"text": "Reply with exactly: OK"}]}],
-                      "generationConfig": {"maxOutputTokens": 16}},
-            ) as resp:
-                first = None
-                chunks = []
-                for line in resp.iter_lines():
-                    if first is None:
-                        first = round(time.time() - t0, 2)
-                    chunks.append(line[:200])
-                    if len(chunks) >= 5:
-                        break
-                return {"status": resp.status_code, "first_byte_s": first,
-                        "total_s": round(time.time() - t0, 2), "chunks": chunks}
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"[:300], "after_s": round(time.time() - t0, 2)}
-
-
-@app.get("/llmtest")
-def llmtest():
-    """Diagnostic: list models this key can access (names only, no secrets)."""
-    import httpx
-    key = os.environ.get("LLM_API_KEY")
-    if not key:
-        return {"error": "no key set"}
-    if key.startswith("gsk_"):
-        try:
-            with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-                resp = client.get("https://api.groq.com/openai/v1/models",
-                                  headers={"Authorization": f"Bearer {key}"})
-            if resp.status_code != 200:
-                return {"status": resp.status_code, "body": resp.text[:400]}
-            ids = [m.get("id", "") for m in resp.json().get("data", [])]
-            return {"count": len(ids), "models": ids}
-        except Exception as e:
-            return {"error": f"{type(e).__name__}: {e}"[:300]}
-    try:
-        with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
-            resp = client.get(
-                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
-                headers={"x-goog-api-key": key},
-            )
-        if resp.status_code != 200:
-            return {"status": resp.status_code, "body": resp.text[:400]}
-        names = [m.get("name", "") for m in resp.json().get("models", [])]
-        gen = [n for n in names if "generateContent" in str(resp.json().get("models", []))]
-        return {"count": len(names), "models": names[:60]}
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"[:300]}
-
-
 @app.post("/analyse")
 def analyse(payload: AnalyseIn):
     text = payload.request.strip()
@@ -355,7 +270,6 @@ def analyse(payload: AnalyseIn):
     return {
         "original_request": text,
         "engine": engine_used,
-        "engine_debug": getattr(llm_extract, "last_error", None) if engine_used == "rules" else None,
         "project_type": project_type,
         "entities": extract_entities(text),
         "readiness_score": readiness,
