@@ -168,25 +168,33 @@ def llm_extract(text: str) -> dict | None:
     if not key:
         return None
     prompt = (
-        "Analyse this client project request. Return ONLY JSON with keys "
-        '"confirmed" and "unclear". Each item: {"text": "...", "evidence": "<exact quote from request>", "confidence": 0.0-1.0}. '
-        "Confirmed = stated clearly. Unclear = mentioned but vague (also include \"vague_terms\": [...]). "
-        "Never invent requirements not in the text.\n\nREQUEST:\n" + text
+        "You analyse client project requests for freelancers. Read the request and split it into requirements.\n"
+        "Return ONLY JSON: {\"confirmed\": [...], \"unclear\": [...]}\n"
+        "Each item: {\"text\": \"<the requirement, rewritten clearly in your own words>\", "
+        "\"evidence\": \"<exact quote from the request>\", \"confidence\": 0.0-1.0}\n"
+        "Confirmed = the client stated it clearly enough to act on. "
+        "Unclear = mentioned but vague/ambiguous (also add \"vague_terms\": [the vague words]).\n"
+        "Rewrite 'text' as a clean requirement (e.g. 'WhatsApp ordering for cakes'), keep 'evidence' verbatim. "
+        "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
+    model = os.environ.get("LLM_MODEL", "gemini-2.0-flash")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = json.dumps({
-        "model": os.environ.get("LLM_MODEL", "gemini-2.0-flash"),
-        "messages": [{"role": "user", "content": prompt}],
-        "response_format": {"type": "json_object"},
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
     }).encode()
     req = urllib.request.Request(
-        os.environ.get("LLM_API_URL", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
-        data=body,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        url, data=body,
+        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=40) as r:
             data = json.loads(r.read())
-        return json.loads(data["choices"][0]["message"]["content"])
+        raw = data["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
+            return parsed
+        return None
     except Exception:
         return None
 
@@ -199,7 +207,9 @@ def health():
 @app.post("/analyse")
 def analyse(payload: AnalyseIn):
     text = payload.request.strip()
-    extracted = llm_extract(text) or rule_based_extract(text)
+    llm_result = llm_extract(text)
+    extracted = llm_result or rule_based_extract(text)
+    engine_used = "ai" if llm_result else "rules"
     project_type = detect_project_type(text)
     missing = gap_check(text, project_type)
     questions = [m["question"] for m in missing]
@@ -213,6 +223,7 @@ def analyse(payload: AnalyseIn):
     readiness = round(len(extracted.get("confirmed", [])) / total * 100) if total else 0
     return {
         "original_request": text,
+        "engine": engine_used,
         "project_type": project_type,
         "entities": extract_entities(text),
         "readiness_score": readiness,
