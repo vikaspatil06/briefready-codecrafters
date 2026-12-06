@@ -178,9 +178,40 @@ def llm_extract(text: str) -> dict | None:
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
     import httpx
+    last_err = None
+    # Groq keys start with gsk_ — use Groq's OpenAI-compatible endpoint
+    if key.startswith("gsk_"):
+        models = [os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile"),
+                  "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        for model in dict.fromkeys(models):
+            try:
+                with httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
+                    resp = client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                        json={"model": model,
+                              "messages": [{"role": "user", "content": prompt}],
+                              "temperature": 0.2, "max_tokens": 1024},
+                    )
+                if resp.status_code != 200:
+                    last_err = f"HTTP {resp.status_code} ({model}): " + resp.text[:250]
+                    if resp.status_code not in (404, 400):
+                        break
+                    continue
+                raw = resp.json()["choices"][0]["message"]["content"].strip()
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
+                    return parsed
+                last_err = "unexpected response shape"
+            except Exception as e:
+                last_err = f"{type(e).__name__}: {e}"[:300]
+                break
+        llm_extract.last_error = last_err
+        return None
+    # Gemini path
     models = [os.environ.get("LLM_MODEL", "gemini-flash-latest"),
               "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
-    last_err = None
     for model in dict.fromkeys(models):
         try:
             with httpx.Client(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
