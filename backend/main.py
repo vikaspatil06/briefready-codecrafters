@@ -219,6 +219,27 @@ def health():
     return {"status": "ok", "engine": "v2"}
 
 
+@app.get("/llmtest3")
+def llmtest3():
+    """Diagnostic: Interactions API tiny test."""
+    import httpx, time
+    key = os.environ.get("LLM_API_KEY")
+    if not key:
+        return {"error": "no key set"}
+    t0 = time.time()
+    try:
+        with httpx.Client(timeout=httpx.Timeout(40.0, connect=10.0)) as client:
+            resp = client.post(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json={"model": "gemini-flash-latest", "input": "Reply with exactly: OK"},
+            )
+        return {"status": resp.status_code, "after_s": round(time.time() - t0, 2),
+                "body": resp.text[:600]}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:300], "after_s": round(time.time() - t0, 2)}
+
+
 @app.get("/llmtest2")
 def llmtest2():
     """Diagnostic: tiny streaming generation test."""
