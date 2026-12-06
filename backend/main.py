@@ -178,23 +178,25 @@ def llm_extract(text: str) -> dict | None:
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
     models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
-              "gemini-2.5-flash", "gemini-3.8-flash", "gemini-1.5-flash"]
-    body = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2,
-                             "thinkingConfig": {"thinkingBudget": 0}},
-    }).encode()
+              "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
     last_err = None
+    # Path 1: OpenAI-compatible endpoint (no response_format — parse manually)
     for model in dict.fromkeys(models):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        body = json.dumps({
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+        }).encode()
         req = urllib.request.Request(
-            url, data=body,
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            data=body,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=75) as r:
+            with urllib.request.urlopen(req, timeout=60) as r:
                 data = json.loads(r.read())
-            raw = data["candidates"][0]["content"]["parts"][0]["text"]
+            raw = data["choices"][0]["message"]["content"].strip()
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
             parsed = json.loads(raw)
             if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
                 return parsed
