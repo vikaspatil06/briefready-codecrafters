@@ -194,8 +194,13 @@ def llm_extract(text: str) -> dict | None:
         parsed = json.loads(raw)
         if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
             return parsed
+        llm_extract.last_error = "unexpected response shape: " + str(data)[:300]
         return None
-    except Exception:
+    except urllib.error.HTTPError as e:
+        llm_extract.last_error = f"HTTP {e.code}: " + e.read().decode(errors="ignore")[:300]
+        return None
+    except Exception as e:
+        llm_extract.last_error = f"{type(e).__name__}: {e}"[:300]
         return None
 
 
@@ -224,6 +229,7 @@ def analyse(payload: AnalyseIn):
     return {
         "original_request": text,
         "engine": engine_used,
+        "engine_debug": getattr(llm_extract, "last_error", None) if engine_used == "rules" else None,
         "project_type": project_type,
         "entities": extract_entities(text),
         "readiness_score": readiness,
