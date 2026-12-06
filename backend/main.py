@@ -177,34 +177,38 @@ def llm_extract(text: str) -> dict | None:
         "Rewrite 'text' as a clean requirement (e.g. 'WhatsApp ordering for cakes'), keep 'evidence' verbatim. "
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
+    import httpx
     models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
               "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
     last_err = None
-    # Path 1: OpenAI-compatible endpoint (no response_format — parse manually)
     for model in dict.fromkeys(models):
-        body = json.dumps({
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.2,
-        }).encode()
-        req = urllib.request.Request(
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-            data=body,
-            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        )
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                data = json.loads(r.read())
-            raw = data["choices"][0]["message"]["content"].strip()
+            with httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
+                resp = client.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "responseMimeType": "application/json",
+                            "temperature": 0.2,
+                            "maxOutputTokens": 2048,
+                            "thinkingConfig": {"thinkingBudget": 0},
+                        },
+                    },
+                )
+            if resp.status_code != 200:
+                last_err = f"HTTP {resp.status_code} ({model}): " + resp.text[:250]
+                if resp.status_code not in (404, 400):
+                    break
+                continue
+            data = resp.json()
+            raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
             parsed = json.loads(raw)
             if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
                 return parsed
             last_err = "unexpected response shape: " + str(data)[:300]
-        except urllib.error.HTTPError as e:
-            last_err = f"HTTP {e.code} ({model}): " + e.read().decode(errors="ignore")[:250]
-            if e.code not in (404, 400):
-                break
         except Exception as e:
             last_err = f"{type(e).__name__}: {e}"[:300]
             break
