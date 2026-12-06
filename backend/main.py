@@ -178,8 +178,8 @@ def llm_extract(text: str) -> dict | None:
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
     import httpx
-    models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash-lite"),
-              "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"]
+    models = [os.environ.get("LLM_MODEL", "gemini-flash-latest"),
+              "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash"]
     last_err = None
     for model in dict.fromkeys(models):
         try:
@@ -190,7 +190,6 @@ def llm_extract(text: str) -> dict | None:
                     json={
                         "contents": [{"parts": [{"text": prompt}]}],
                         "generationConfig": {
-                            "responseMimeType": "application/json",
                             "temperature": 0.2,
                             "maxOutputTokens": 1024,
                         },
