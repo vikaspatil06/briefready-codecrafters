@@ -219,6 +219,37 @@ def health():
     return {"status": "ok", "engine": "v2"}
 
 
+@app.get("/llmtest2")
+def llmtest2():
+    """Diagnostic: tiny streaming generation test."""
+    import httpx, time
+    key = os.environ.get("LLM_API_KEY")
+    if not key:
+        return {"error": "no key set"}
+    t0 = time.time()
+    try:
+        with httpx.Client(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+            with client.stream(
+                "POST",
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse",
+                headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                json={"contents": [{"parts": [{"text": "Reply with exactly: OK"}]}],
+                      "generationConfig": {"maxOutputTokens": 16}},
+            ) as resp:
+                first = None
+                chunks = []
+                for line in resp.iter_lines():
+                    if first is None:
+                        first = round(time.time() - t0, 2)
+                    chunks.append(line[:200])
+                    if len(chunks) >= 5:
+                        break
+                return {"status": resp.status_code, "first_byte_s": first,
+                        "total_s": round(time.time() - t0, 2), "chunks": chunks}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:300], "after_s": round(time.time() - t0, 2)}
+
+
 @app.get("/llmtest")
 def llmtest():
     """Diagnostic: list models this key can access (names only, no secrets)."""
