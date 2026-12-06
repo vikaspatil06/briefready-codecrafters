@@ -181,8 +181,8 @@ def llm_extract(text: str) -> dict | None:
     last_err = None
     # Groq keys start with gsk_ — use Groq's OpenAI-compatible endpoint
     if key.startswith("gsk_"):
-        models = [os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile"),
-                  "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        models = [os.environ.get("LLM_MODEL", "openai/gpt-oss-120b"),
+                  "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
         for model in dict.fromkeys(models):
             try:
                 with httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
