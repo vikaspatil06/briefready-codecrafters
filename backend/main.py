@@ -177,31 +177,36 @@ def llm_extract(text: str) -> dict | None:
         "Rewrite 'text' as a clean requirement (e.g. 'WhatsApp ordering for cakes'), keep 'evidence' verbatim. "
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
-    model = os.environ.get("LLM_MODEL", "gemini-2.0-flash")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    models = [os.environ.get("LLM_MODEL", "gemini-3.8-flash"),
+              "gemini-3.8-flash", "gemini-2.5-flash", "gemini-1.5-flash"]
     body = json.dumps({
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
     }).encode()
-    req = urllib.request.Request(
-        url, data=body,
-        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=40) as r:
-            data = json.loads(r.read())
-        raw = data["candidates"][0]["content"]["parts"][0]["text"]
-        parsed = json.loads(raw)
-        if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
-            return parsed
-        llm_extract.last_error = "unexpected response shape: " + str(data)[:300]
-        return None
-    except urllib.error.HTTPError as e:
-        llm_extract.last_error = f"HTTP {e.code}: " + e.read().decode(errors="ignore")[:300]
-        return None
-    except Exception as e:
-        llm_extract.last_error = f"{type(e).__name__}: {e}"[:300]
-        return None
+    last_err = None
+    for model in dict.fromkeys(models):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        req = urllib.request.Request(
+            url, data=body,
+            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                data = json.loads(r.read())
+            raw = data["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and ("confirmed" in parsed or "unclear" in parsed):
+                return parsed
+            last_err = "unexpected response shape: " + str(data)[:300]
+        except urllib.error.HTTPError as e:
+            last_err = f"HTTP {e.code} ({model}): " + e.read().decode(errors="ignore")[:250]
+            if e.code not in (404, 400):
+                break
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"[:300]
+            break
+    llm_extract.last_error = last_err
+    return None
 
 
 @app.get("/health")
