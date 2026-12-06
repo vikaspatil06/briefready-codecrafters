@@ -178,12 +178,12 @@ def llm_extract(text: str) -> dict | None:
         "Never invent requirements that are not in the request. Ignore greetings and filler.\n\nREQUEST:\n" + text
     )
     import httpx
-    models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
-              "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"]
+    models = [os.environ.get("LLM_MODEL", "gemini-2.5-flash-lite"),
+              "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"]
     last_err = None
     for model in dict.fromkeys(models):
         try:
-            with httpx.Client(timeout=httpx.Timeout(60.0, connect=15.0)) as client:
+            with httpx.Client(timeout=httpx.Timeout(90.0, connect=15.0)) as client:
                 resp = client.post(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                     headers={"x-goog-api-key": key, "Content-Type": "application/json"},
@@ -192,8 +192,7 @@ def llm_extract(text: str) -> dict | None:
                         "generationConfig": {
                             "responseMimeType": "application/json",
                             "temperature": 0.2,
-                            "maxOutputTokens": 2048,
-                            "thinkingConfig": {"thinkingBudget": 0},
+                            "maxOutputTokens": 1024,
                         },
                     },
                 )
