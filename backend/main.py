@@ -28,6 +28,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+try:
+    from packs import PROJECT_GAP_SETTLED, PROJECT_TYPES, QUESTION_I18N
+except ImportError:  # run as a package from the repo root
+    from backend.packs import PROJECT_GAP_SETTLED, PROJECT_TYPES, QUESTION_I18N
+
 app = FastAPI(title="BriefReady API", version="3.0")
 app.add_middleware(
     CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
@@ -78,8 +83,24 @@ DATE_PATTERN = re.compile(
     r"|\d{1,2}\s*(जानेवारी|फेब्रुवारी|मार्च|एप्रिल|मे|जून|जुलै|ऑगस्ट|सप्टेंबर|ऑक्टोबर|नोव्हेंबर|डिसेंबर|जनवरी|फरवरी|अप्रैल|जुलाई|अगस्त|सितंबर|अक्टूबर|नवंबर|दिसंबर)\b)",
     re.I)
 MONEY_PATTERN = re.compile(
-    r"(₹|rs\.?|inr|rupees?|रुपये|रु\.?)\s*[\d,]+(\.\d+)?\s*(k|hazaar|हजार|lakh|लाख|lakhs|crore|करोड|cr)?", re.I)
+    r"((?:₹|rs\.?|inr|rupees?|रुपये|रु\.?)\s*[\d,]+(?:\.\d+)?\s*(?:k|hazaar|हजार|lakhs?|लाख|crore|करोड|cr)?"
+    r"(?:\s*[-–]\s*(?:₹|rs\.?)?\s*[\d,]+(?:\.\d+)?\s*(?:k|lakhs?|crore|cr)?)?"
+    r"|\b[\d,]+(?:\.\d+)?\s*[-–]\s*[\d,]+(?:\.\d+)?\s*(?:k|lakhs?|crore)\b"
+    r"|\b[\d,]+(?:\.\d+)?\s*(?:k|lakhs?|crore)\b"
+    r"(?!\s*(?:users|customers|students|followers|views|downloads|members)))", re.I)
+# Relative deadlines settle the deadline gap ("in 2 weeks", "by next Friday",
+# "2 hafte mein", "दोन आठवड्यात") — but vague words (soon/ASAP) never do.
+RELATIVE_DATE_PATTERN = re.compile(
+    r"(\b(?:in|within|next)\s+\d+\s*(?:days?|weeks?|months?)\b"
+    r"|\b(?:by|before|on)\s+(?:next\s+|this\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    r"|\b(?:tomorrow|next week|next month|this weekend|end of (?:the )?(?:week|month))\b"
+    r"|\b\d+\s*(?:hafte|hafta|din|mahine|mahina)\s+(?:mein|me)\b"
+    r"|\b(?:agle|agla|agli)\s+(?:hafte|mahine|hafta)\b"
+    r"|(?:आठवड्यात|महिन्यात|दिवसांत|दिवसात|हफ्तों में|दिनों में|अगले हफ्ते|पुढच्या आठवड्यात))", re.I)
 NUMBER_PATTERN = re.compile(r"\b\d+(\.\d+)?\s*(%|users?|customers?|students?|items?|products?|pages?|days?|weeks?|months?|batches|classes)?\b", re.I)
+EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s,)]+", re.I)
+PHONE_PATTERN = re.compile(r"(?:\+91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b")
 PLATFORMS = ["website", "web app", "android", "ios", "iphone", "whatsapp",
              "sms", "telegram", "instagram", "facebook", "desktop", "mobile app",
              "वेबसाइट", "व्हॉट्सअ‍ॅप", "व्हाट्सएप"]
@@ -91,44 +112,25 @@ GAP_CHECKLIST = [
      "What is the budget for this project?", 1),
     ("platform", ["website", "app", "android", "ios", "whatsapp", "sms", "web", "वेबसाइट", "अ‍ॅप"],
      "Which platform should this run on (website, app, WhatsApp, SMS)?", 1),
-    ("definition_of_done", ["done", "complete", "final", "ready", "finished", "पूर्ण", "तयार"],
+    ("definition_of_done", ["done", "complete", "final", "ready", "finished",
+     "success", "acceptance", "tested", "sign-off", "sign off", "approved", "पूर्ण", "तयार"],
      "How will we know the work is complete and acceptable?", 1),
-    ("content", ["content", "text", "photos", "images", "menu", "details", "data", "माहिती", "फोटो", "कंटेंट"],
+    ("content", ["content", "text", "photos", "images", "menu", "details", "data", "logo", "brochure", "catalogue", "catalog", "माहिती", "फोटो", "कंटेंट"],
      "Who will provide the content (text, photos, prices) and keep it updated?", 2),
     ("users", ["users", "customers", "students", "parents", "staff", "people",
-               "members", "patients", "clients", "guests", "visitors", "employees",
+               "members", "patients", "clients", "guests", "visitors", "employees", "admin", "owner",
                "ग्राहक", "विद्यार्थी", "पालक", "लोक"],
      "Who exactly will use this, and how many users are expected?", 2),
-    ("payment", ["payment", "pay online", "upi", "cash", "card", "पेमेंट", "ऑनलाइन पेमेंट", "यूपीआय"],
+    ("payment", ["payment", "pay online", "upi", "cash", "card", "razorpay", "stripe", "paytm", "phonepe", "gpay", "bank transfer", "advance payment", "पेमेंट", "ऑनलाइन पेमेंट", "यूपीआय"],
      "How will payments be handled, if any?", 2),
-    ("delivery", ["delivery", "pickup", "deliver", "shipping", "डिलिव्हरी", "डिलीवरी"],
+    ("delivery", ["delivery", "pickup", "deliver", "shipping", "courier", "डिलिव्हरी", "डिलीवरी"],
      "Is it delivery, pickup, or both?", 2),
-    ("login", ["login", "sign in", "account", "register", "लॉगिन", "खाते"],
+    ("login", ["login", "sign in", "sign up", "signup", "account", "register", "otp", "password", "लॉगिन", "खाते"],
      "Do users need accounts/login, or should it work without sign-in?", 3),
-    ("language", ["english", "hindi", "marathi", "language", "हिंदी", "मराठी", "भाषा", "इंग्रजी"],
+    ("language", ["english", "hindi", "marathi", "tamil", "telugu", "bengali", "gujarati", "punjabi", "kannada", "malayalam", "urdu", "language", "हिंदी", "मराठी", "भाषा", "इंग्रजी"],
      "Which language(s) should the product use?", 3),
 ]
 
-PROJECT_TYPES = {
-    "ecommerce": (["shop", "store", "order", "buy", "sell", "cart", "product", "bakery", "cake", "दुकान", "ऑर्डर", "खरेदी"],
-                  [("catalogue", "Who maintains the product catalogue, prices and stock?"),
-                   ("returns", "What is the return/refund policy for orders?")]),
-    "booking": (["book", "appointment", "salon", "clinic", "schedule", "slot", "बुकिंग", "अपॉइंटमेंट", "सलून", "क्लिनिक"],
-                [("cancellation", "What are the cancellation/reschedule rules?"),
-                 ("reminders", "Should customers get reminders before their slot?")]),
-    "education": (["class", "student", "school", "coaching", "course", "fees", "batch", "क्लास", "विद्यार्थी", "शाळा", "कोचिंग", "फी"],
-                  [("records", "Where are student/fee records maintained today?"),
-                   ("privacy", "How will student/parent contact details be protected?")]),
-    "portfolio": (["portfolio", "photographer", "designer", "artist", "freelancer", "पोर्टफोलिओ", "फोटोग्राफर"],
-                  [("gallery", "How many works/photos should be shown, and in what order?"),
-                   ("contact", "How should clients contact you (form, WhatsApp, email)?")]),
-    "website": (["website", "web", "site", "page", "वेबसाइट"],
-                [("pages", "Which exact pages are needed (Home, About, Contact…)?"),
-                 ("domain", "Do you already have a domain and hosting?")]),
-    "mobile_app": (["app", "android", "ios", "iphone", "अ‍ॅप", "ऍप"],
-                   [("stores", "Should the app be published on Play Store / App Store?"),
-                    ("offline", "Must the app work without internet?")]),
-}
 
 
 class AnalyseIn(BaseModel):
@@ -168,8 +170,9 @@ def detect_language(text: str) -> str:
         return "mr" if mr > hi else "hi"
     low = text.lower()
     hinglish = ["mujhe", "chahiye", "karna", "hai", "kya", "kab", "kitna",
-                "mala", "pahije", "kara", "kasa", "kuthe"]
-    if any(w in low for w in hinglish):
+                "mala", "pahije", "kara", "kasa", "kuthe", "ahe", "aahe",
+                "pahije", "karaycha", "karayche", "hava", "havi"]
+    if any(_keyword_in(low, w) for w in hinglish):
         return "hinglish"
     return "en"
 
@@ -177,7 +180,9 @@ def detect_language(text: str) -> str:
 def split_clauses(text: str) -> list:
     """Split into sentences, then into clauses on commas/and/but so a vague
     tail does not poison a clear requirement in the same sentence."""
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+|\n+", text) if s.strip()]
+    cleaned = "\n".join(
+        re.sub(r"^\s*(?:[-*•·]|\d+[.)])\s+", "", line) for line in text.splitlines())
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+|\n+|;\s*", cleaned) if s.strip()]
     clauses = []
     for s in sentences:
         parts = [p.strip() for p in re.split(r",\s+|\s+and\s+|\s+but\s+|\s+और\s+|\s+आणि\s+", s) if p.strip()]
@@ -185,13 +190,35 @@ def split_clauses(text: str) -> list:
     return clauses
 
 
+def _keyword_in(low: str, keyword: str) -> bool:
+    """Keyword present as a word/phrase, not as a substring of another word.
+    ASCII keywords need word boundaries ("rs" must not match "answers",
+    "app" must not match "happy"); Devanagari keywords match as substrings
+    because Hindi/Marathi words inflect without clear boundaries."""
+    kw = keyword.lower()
+    if kw.isascii() and any(c.isalnum() for c in kw):
+        return re.search(r"\b" + re.escape(kw) + r"\b", low) is not None
+    return kw in low
+
+
 def extract_entities(text: str) -> dict:
     low = text.lower()
+    def dedupe(items):
+        seen, out = set(), []
+        for it in items:
+            k = it.strip().lower()
+            if k and k not in seen:
+                seen.add(k); out.append(it.strip())
+        return out
     return {
-        "dates": [m.group(0) for m in DATE_PATTERN.finditer(text)],
-        "money": [m.group(0) for m in MONEY_PATTERN.finditer(text)],
+        "dates": dedupe([m.group(0) for m in DATE_PATTERN.finditer(text)]
+                         + [m.group(0) for m in RELATIVE_DATE_PATTERN.finditer(text)]),
+        "money": dedupe([m.group(0) for m in MONEY_PATTERN.finditer(text)]),
         "numbers": [m.group(0).strip() for m in NUMBER_PATTERN.finditer(text)][:12],
-        "platforms": sorted({p for p in PLATFORMS if p in low}),
+        "platforms": sorted({p for p in PLATFORMS if _keyword_in(low, p)}),
+        "emails": dedupe([m.group(0) for m in EMAIL_PATTERN.finditer(text)]),
+        "phones": dedupe([m.group(0) for m in PHONE_PATTERN.finditer(text)]),
+        "urls": dedupe([m.group(0) for m in URL_PATTERN.finditer(text)]),
     }
 
 
@@ -199,7 +226,7 @@ def detect_project_type(text: str) -> str:
     low = text.lower()
     best, best_score = "general", 0
     for name, (keywords, _) in PROJECT_TYPES.items():
-        score = sum(1 for k in keywords if k in low)
+        score = sum(1 for k in keywords if _keyword_in(low, k))
         if score > best_score:
             best, best_score = name, score
     return best
@@ -210,14 +237,24 @@ def _vague_hits(clause: str) -> list:
     hits = [t for t in VAGUE_TERMS if re.search(rf"\b{re.escape(t)}\b", low)]
     hits += [t for t in VAGUE_TERMS_HINDI_MARATHI if t in clause]
     hits += [t for t in VAGUE_TERMS_HINGLISH if re.search(rf"\b{re.escape(t)}\b", low)]
-    return hits
+    unique = list(dict.fromkeys(hits))
+    return [t for t in unique
+            if not any(t != o and re.search(rf"\b{re.escape(t)}\b", o) for o in unique)]
+
+
+GREETING = re.compile(
+    r"^(hi|hello|hey|namaste|namaskar|good (morning|afternoon|evening)|"
+    r"dear (sir|madam|team)|thanks|thank you|regards|धन्यवाद|नमस्कार)[\s!.,]*$", re.I)
 
 
 def rule_based_extract(text: str) -> dict:
     confirmed, unclear = [], []
     for clause in split_clauses(text):
+        if GREETING.match(clause.strip()):
+            continue
         hits = _vague_hits(clause)
-        concrete = bool(DATE_PATTERN.search(clause) or MONEY_PATTERN.search(clause)
+        concrete = bool(DATE_PATTERN.search(clause) or RELATIVE_DATE_PATTERN.search(clause)
+                        or MONEY_PATTERN.search(clause)
                         or re.search(r"\d", clause))
         if hits:
             unclear.append({"text": clause, "evidence": clause, "vague_terms": hits,
@@ -228,18 +265,110 @@ def rule_based_extract(text: str) -> dict:
     return {"confirmed": confirmed, "unclear": unclear}
 
 
+
+
+URGENCY_TERMS = ["asap", "urgent", "urgently", "immediately", "jaldi",
+                 "turant", "जल्दी", "तुरंत", "लवकर", "festival rush",
+                 "before the festival", "hurry"]
+
+
+def request_stats(text: str, extracted: dict, missing: list) -> dict:
+    """Additive, deterministic facts about the request itself (no invention)."""
+    vague = sorted({t for u in extracted.get("unclear", [])
+                    for t in u.get("vague_terms", [])})
+    return {
+        "words": len(text.split()),
+        "chars": len(text),
+        "clauses": len(split_clauses(text)),
+        "vague_terms": vague,
+        "vague_term_count": len(vague),
+    }
+
+
+def risk_flags(text: str, missing: list, stats: dict) -> list:
+    """Additive flags a freelancer should notice before quoting."""
+    low = text.lower()
+    missing_keys = {m["key"] for m in missing}
+    flags = []
+    if any(_keyword_in(low, t) for t in URGENCY_TERMS):
+        flags.append("urgent_without_date" if "deadline" in missing_keys
+                     else "urgent")
+    if "budget" in missing_keys:
+        flags.append("no_budget")
+    if "deadline" in missing_keys and "urgent_without_date" not in flags:
+        flags.append("no_deadline")
+    if stats["vague_term_count"] >= 3:
+        flags.append("many_vague_terms")
+    if stats["words"] < 15:
+        flags.append("very_short_request")
+    return flags
+
+
+def quote_readiness(missing: list, confirmed: list, readiness: int) -> dict:
+    """Additive: can a freelancer safely quote yet, and what blocks it?
+    Blocking = priority-1 gaps (budget/deadline/platform/definition of done)."""
+    blockers = [m["key"] for m in missing if m["priority"] == 1]
+    can = not blockers and readiness >= 50 and len(confirmed) >= 3
+    return {
+        "can_quote": can,
+        "blockers": blockers,
+        "scope_items": len(confirmed),
+        "open_questions": len(missing),
+        "note": ("Safe to quote from this brief." if can else
+                 "Not safe to quote yet — settle the blocking decisions first."
+                 if blockers else
+                 "Almost there — a few more confirmed details before quoting."),
+    }
+
+
+def effort_estimate(confirmed: list, unclear: list, missing: list,
+                    readiness: int) -> dict:
+    """Additive planning worksheet — a transparent effort RANGE derived only
+    from counts already in the brief. Never a price, never a promise: the
+    contingency grows with every unclear/missing decision, and confidence
+    stays low while blocking gaps are open."""
+    scope = len(confirmed)
+    lines = [
+        {"item": "Discovery, setup and design", "low_days": 0.5, "high_days": 1.0},
+        {"item": f"Build {scope} confirmed requirement(s)",
+         "low_days": round(scope * 0.5, 1), "high_days": round(scope * 1.5, 1)},
+        {"item": "Testing, fixes and handover", "low_days": 0.5, "high_days": 1.0},
+    ]
+    contingency = min(50, len(unclear) * 8 + len(missing) * 3)
+    low = sum(l["low_days"] for l in lines)
+    high = sum(l["high_days"] for l in lines)
+    blockers = [m["key"] for m in missing if m["priority"] == 1]
+    return {
+        "lines": lines,
+        "low_days": round(low * (1 + contingency / 100), 1),
+        "high_days": round(high * (1 + contingency / 100), 1),
+        "contingency_percent": contingency,
+        "confidence": ("low" if blockers or readiness < 40 else
+                       "medium" if readiness < 75 else "high"),
+        "note": ("Planning range only — not a quote. Settle the blocking "
+                 "decisions and re-run the follow-up round to tighten it."
+                 if blockers else
+                 "Planning range only — not a price; confirm scope before quoting."),
+    }
+
+
 def gap_check(text: str, project_type: str) -> list:
     low = text.lower()
     missing = []
     for key, keywords, question, priority in GAP_CHECKLIST:
         if key == "deadline":
-            if not DATE_PATTERN.search(text):
+            if not (DATE_PATTERN.search(text) or RELATIVE_DATE_PATTERN.search(text)):
                 missing.append({"key": key, "question": question, "priority": priority})
-        elif not any(k in low for k in keywords):
+        elif key == "budget":
+            if not (any(_keyword_in(low, k) for k in keywords) or MONEY_PATTERN.search(text)):
+                missing.append({"key": key, "question": question, "priority": priority})
+        elif not any(_keyword_in(low, k) for k in keywords):
             missing.append({"key": key, "question": question, "priority": priority})
     if project_type in PROJECT_TYPES:
         for key, question in PROJECT_TYPES[project_type][1]:
-            missing.append({"key": key, "question": question, "priority": 2})
+            settled = PROJECT_GAP_SETTLED.get(key, [])
+            if not any(_keyword_in(low, k) for k in settled):
+                missing.append({"key": key, "question": question, "priority": 2})
     missing.sort(key=lambda m: m["priority"])
     return missing
 
@@ -261,6 +390,90 @@ def make_next_steps(missing: list, unclear: list) -> list:
     if not steps:
         steps.append("Brief is ready — start work and share it with the client.")
     return steps
+
+
+# Hindi / Marathi project-type labels for the localised summary line.
+PROJECT_TYPE_I18N = {
+    "hi": {"ecommerce": "ई-कॉमर्स", "fitness": "फ़िटनेस", "salon": "सैलून",
+           "travel": "यात्रा", "manufacturing": "विनिर्माण", "logistics": "लॉजिस्टिक्स",
+           "agriculture": "कृषि", "ngo": "NGO", "construction": "निर्माण/इंटीरियर",
+           "booking": "बुकिंग", "education": "शिक्षा", "portfolio": "पोर्टफ़ोलियो",
+           "restaurant": "रेस्टोरेंट", "real_estate": "रियल एस्टेट",
+           "healthcare": "स्वास्थ्य", "events": "इवेंट", "legal": "क़ानूनी",
+           "website": "वेबसाइट", "mobile_app": "मोबाइल ऐप",
+           "photography": "फ़ोटोग्राफ़ी", "automotive": "वाहन सेवा",
+           "pet_care": "पालतू देखभाल", "tuition": "ट्यूशन",
+           "cleaning": "सफ़ाई सेवा", "tailoring": "सिलाई/बुटीक",
+           "home_services": "घरगुती सेवा", "printing": "छपाई",
+           "jewellery": "आभूषण", "furniture": "फ़र्नीचर",
+           "grocery": "किराना/ग्रोसरी", "pharmacy": "फ़ार्मेसी/मेडिकल स्टोर",
+           "optical": "ऑप्टिकल/चश्मा", "florist": "फूलों की दुकान",
+           "mobile_repair": "मोबाइल मरम्मत", "laundry": "लॉन्ड्री/ड्राई क्लीनिंग",
+           "coaching_institute": "कोचिंग संस्थान", "bakery_cafe": "बेकरी/कैफ़े",
+           "catering": "केटरिंग सेवा", "daycare_preschool": "डे-केयर/प्रीस्कूल",
+           "hotel_homestay": "होटल/होमस्टे", "driving_school": "ड्राइविंग स्कूल",
+           "rental_service": "किराये की सेवा", "packers_movers": "पैकर्स एंड मूवर्स"},
+    "mr": {"ecommerce": "ई-कॉमर्स", "fitness": "फिटनेस", "salon": "सलून",
+           "travel": "प्रवास", "manufacturing": "उत्पादन", "logistics": "लॉजिस्टिक्स",
+           "agriculture": "शेती", "ngo": "NGO", "construction": "बांधकाम/इंटीरियर",
+           "booking": "बुकिंग", "education": "शिक्षण", "portfolio": "पोर्टफोलिओ",
+           "restaurant": "रेस्टॉरंट", "real_estate": "रिअल इस्टेट",
+           "healthcare": "आरोग्य", "events": "इव्हेंट", "legal": "कायदेशीर",
+           "website": "वेबसाइट", "mobile_app": "मोबाइल अॅप",
+           "photography": "फोटोग्राफी", "automotive": "वाहन सेवा",
+           "pet_care": "पाळीव काळजी", "tuition": "शिकवणी",
+           "cleaning": "स्वच्छता सेवा", "tailoring": "शिवणकाम/बुटीक",
+           "home_services": "घरगुती सेवा", "printing": "छपाई",
+           "jewellery": "दागिने", "furniture": "फर्निचर",
+           "grocery": "किराणा/ग्रोसरी", "pharmacy": "फार्मसी/मेडिकल स्टोर",
+           "optical": "ऑप्टिकल/चष्मा", "florist": "फुलांचे दुकान",
+           "mobile_repair": "मोबाईल दुरुस्ती", "laundry": "लॉन्ड्री/ड्राय क्लीनिंग",
+           "coaching_institute": "कोचिंग संस्था", "bakery_cafe": "बेकरी/कॅफे",
+           "catering": "केटरिंग सेवा", "daycare_preschool": "डे-केअर/प्रीस्कूल",
+           "hotel_homestay": "हॉटेल/होमस्टे", "driving_school": "ड्रायव्हिंग स्कूल",
+           "rental_service": "भाड्याची सेवा", "packers_movers": "पॅकर्स अँड मूव्हर्स"},
+}
+
+
+def make_summary_i18n(project_type: str, confirmed: list) -> dict:
+    """Additive: summary_i18n mirrors make_summary in Hindi/Marathi."""
+    out = {}
+    for lang in ("hi", "mr"):
+        label = PROJECT_TYPE_I18N[lang].get(
+            project_type, project_type.replace("_", " ").title())
+        if confirmed:
+            first = confirmed[0]["text"]
+            first = first[:110] + ("…" if len(first) > 110 else "")
+            out[lang] = f"{label} प्रोजेक्ट — {first}" if lang == "hi" \
+                else f"{label} प्रकल्प — {first}"
+        else:
+            out[lang] = (f"{label} प्रोजेक्ट — विवरण अभी तय होना बाकी है।"
+                         if lang == "hi" else
+                         f"{label} प्रकल्प — तपशील अजून निश्चित व्हायचा आहे.")
+    return out
+
+
+def make_next_steps_i18n(missing: list, unclear: list) -> dict:
+    """Additive: next_steps_i18n mirrors make_next_steps in Hindi/Marathi,
+    reusing the translated gap questions so wording stays consistent."""
+    out = {}
+    for lang in ("hi", "mr"):
+        steps = []
+        for m in missing[:3]:
+            q = QUESTION_I18N[lang].get(m["key"], m["question"])
+            steps.append(("जवाब दें: " if lang == "hi" else "उत्तर द्या: ") + q)
+        if unclear:
+            steps.append(
+                f"ग्राहक से {len(unclear)} अस्पष्ट बिंदु स्पष्ट करें।"
+                if lang == "hi" else
+                f"ग्राहकाकडून {len(unclear)} अस्पष्ट मुद्दे स्पष्ट करा.")
+        if not steps:
+            steps.append(
+                "ब्रीफ़ तैयार है — काम शुरू करें और ग्राहक के साथ साझा करें।"
+                if lang == "hi" else
+                "ब्रीफ तयार आहे — काम सुरू करा आणि ग्राहकासोबत शेअर करा.")
+        out[lang] = steps
+    return out
 
 
 def llm_extract(text: str) -> dict | None:
@@ -370,14 +583,34 @@ def build_brief(text: str) -> dict:
     language = (llm_result or {}).get("language") or detect_language(text)
     missing = gap_check(text, project_type)
     questions = [m["question"] for m in missing]
+    questions_i18n = {
+        lang: [QUESTION_I18N[lang].get(m["key"], m["question"]) for m in missing]
+        for lang in ("hi", "mr")
+    }
     for u in extracted.get("unclear", []):
         terms = ", ".join(u.get("vague_terms", [])) or "this wording"
         questions.append(f'What exactly do you mean by "{terms}" in: "{u["evidence"]}"?')
+        for lang in ("hi", "mr"):
+            questions_i18n[lang].append(
+                QUESTION_I18N[lang]["_unclear"].format(
+                    terms=terms, evidence=u["evidence"]))
     checklist = [
         {"item": c["text"], "done": False} for c in extracted.get("confirmed", [])
     ]
     total = len(extracted.get("confirmed", [])) + len(extracted.get("unclear", [])) + len(missing)
     readiness = round(len(extracted.get("confirmed", [])) / total * 100) if total else 0
+    all_gap_keys = [g[0] for g in GAP_CHECKLIST] + \
+        [k for k, _ in PROJECT_TYPES.get(project_type, ([], []))[1]]
+    missing_keys = {m["key"] for m in missing}
+    breakdown = {
+        "confirmed_count": len(extracted.get("confirmed", [])),
+        "unclear_count": len(extracted.get("unclear", [])),
+        "missing_count": len(missing),
+        "blocking_missing": [m["key"] for m in missing if m["priority"] == 1],
+        "settled": [k for k in all_gap_keys if k not in missing_keys],
+        "formula": "readiness = confirmed / (confirmed + unclear + missing)",
+    }
+    stats = request_stats(text, extracted, missing)
     summary = (llm_result or {}).get("summary") or make_summary(text, project_type, extracted.get("confirmed", []))
     next_steps = (llm_result or {}).get("next_steps") or make_next_steps(missing, extracted.get("unclear", []))
     return {
@@ -387,14 +620,27 @@ def build_brief(text: str) -> dict:
         "project_type": project_type,
         "language": language,
         "summary": summary,
+        "summary_i18n": make_summary_i18n(
+            project_type, extracted.get("confirmed", [])),
         "next_steps": next_steps,
+        "next_steps_i18n": make_next_steps_i18n(
+            missing, extracted.get("unclear", [])),
         "entities": extract_entities(text),
         "readiness_score": readiness,
+        "readiness_breakdown": breakdown,
+        "request_stats": stats,
+        "risk_flags": risk_flags(text, missing, stats),
+        "quote_readiness": quote_readiness(
+            missing, extracted.get("confirmed", []), readiness),
+        "effort_estimate": effort_estimate(
+            extracted.get("confirmed", []), extracted.get("unclear", []),
+            missing, readiness),
         "confirmed": extracted.get("confirmed", []),
         "unclear": extracted.get("unclear", []),
         "missing": missing,
         "deliverables_checklist": checklist,
         "client_questions": questions,
+        "client_questions_i18n": questions_i18n,
     }
 
 
