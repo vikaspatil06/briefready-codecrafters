@@ -96,7 +96,7 @@ still works fully. Live demo: https://briefready-yv5k.onrender.com
   "दोन आठवड्यात") and budget ranges ("40-50k", "2 lakh") — vague words
   like "soon"/"ASAP" still never settle a gap. Accessible: skip link, focus-visible rings, aria labels/live toast. Premium design system: animated
   aurora gradient background, glassmorphism cards with mouse-tracked border
-  glow, 3D tilt on cards/stats, liquid goo cursor follower with morphing
+  glow, 3D tilt on cards/stats, simple dot-and-ring cursor follower
   hover ring, magnetic buttons, animated counters, gradient hero typography.
   All effects are decoration-only (pointer-events: none), disabled on touch
   devices and under `prefers-reduced-motion`, and hidden when printing.
