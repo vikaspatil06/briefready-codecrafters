@@ -149,6 +149,14 @@ function App(){
   const [selected,setSelected]=useState({});
   const [reminderDays,setReminderDays]=useState(()=>{ try{ const v=parseInt(localStorage.getItem("br_reminder_days")||"1",10); return [1,3,7].includes(v)?v:1; }catch(e){ return 1; } });
   const t=STR[uiLang]||STR.en;
+  const rt=RSTR[uiLang]||RSTR.en;
+  const gapLabel=k=>((GAP_LABEL[uiLang]||{})[k])||k.replace(/_/g," ");
+  // Result follows the request language: Hindi request -> Hindi brief,
+  // Marathi -> Marathi. Hinglish/English keep the interface language.
+  // The toggle remains a manual override until the next analysis.
+  function applyResultLang(data){ if(data&&(data.language==="hi"||data.language==="mr")) setUiLang(data.language); }
+  function dispSummary(){ if(!result) return ""; return (uiLang!=="en"&&result.summary_i18n&&result.summary_i18n[uiLang])||result.summary||""; }
+  function dispNextSteps(){ if(!result) return []; return (uiLang!=="en"&&result.next_steps_i18n&&result.next_steps_i18n[uiLang])||result.next_steps||[]; }
   useEffect(()=>{ try{ localStorage.setItem("br_uilang",uiLang); }catch(e){} document.documentElement.lang=uiLang; },[uiLang]);
   const busyRef=useRef(false);
   const toastTimer=useRef(null);
@@ -185,7 +193,7 @@ function App(){
     if(location.hash.startsWith("#b=")){
       try{
         const json=JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(3).replace(/-/g,"+").replace(/_/g,"/")))));
-        if(json && json.confirmed){ setResult(json); setView("new"); showToast("Shared brief opened."); }
+        if(json && json.confirmed){ setResult(json); applyResultLang(json); setView("new"); showToast("Shared brief opened."); }
       }catch(e){ showToast("That share link could not be opened."); }
     }
   },[]);
@@ -224,7 +232,7 @@ function App(){
       const r=await fetch(API+"/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request:req})});
       if(!r.ok){ const d=await r.json().catch(()=>({})); showToast(d.detail||"Something went wrong — try again.",{label:"Retry",fn:()=>analyse(req,true)}); }
       else{
-        const data=await r.json(); setResult(data); setDone({}); setAnswers(""); saveHist(req,data,"analyse");
+        const data=await r.json(); setResult(data); applyResultLang(data); setDone({}); setAnswers(""); saveHist(req,data,"analyse");
         setTimeout(()=>{ const el=document.getElementById("briefResult"); if(el) el.scrollIntoView({behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"}); },80);
       }
     }catch(e){ showToast("Could not reach the server — check your connection.",{label:"Retry",fn:()=>analyse(req,true)}); }
@@ -248,7 +256,7 @@ function App(){
     try{
       const r=await fetch(API+"/followup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({original_request:result.original_request,answers:combined})});
       if(!r.ok){ const d=await r.json().catch(()=>({})); showToast(d.detail||"Follow-up failed — try again.",{label:"Retry",fn:followup}); busyRef.current=false; setFollowLoading(false); return; }
-      const data=await r.json(); setResult(data); setDone({}); setFollowOpen(true); saveHist(result.original_request,data,"follow-up");
+      const data=await r.json(); setResult(data); applyResultLang(data); setDone({}); setFollowOpen(true); saveHist(result.original_request,data,"follow-up");
       showToast(data.resolved_gaps.length? `Resolved ${data.resolved_gaps.length} gap(s) — readiness ${data.readiness_before}% → ${data.readiness_after}%` : "Answers added — no gaps resolved yet.");
     }catch(e){ showToast("Could not reach the server.",{label:"Retry",fn:followup}); }
     busyRef.current=false; setFollowLoading(false);
@@ -284,13 +292,13 @@ function App(){
 
   function briefText(){
     const qs=styledQuestions();
-    const L=["PROJECT BRIEF (draft) — BriefReady"+(briefTitle?" · "+briefTitle:""),"","SUMMARY: "+(result.summary||""),
+    const L=["PROJECT BRIEF (draft) — BriefReady"+(briefTitle?" · "+briefTitle:""),"","SUMMARY: "+dispSummary(),
       "Readiness: "+score+"% · Project type: "+result.project_type+" · Language: "+(LANG_LABEL[result.language]||result.language)+" · Engine: "+result.engine+" ("+result.engine_version+")","",
       "ORIGINAL REQUEST:",'"'+result.original_request+'"',"",
       "CONFIRMED REQUIREMENTS:",...result.confirmed.map(c=>"- "+c.text),
       "","UNCLEAR — TO CONFIRM:",...result.unclear.map(u=>"- "+u.text),
-      "","MISSING DECISIONS:",...result.missing.map(m=>"- "+m.question),
-      "","NEXT STEPS:",...(result.next_steps||[]).map(s=>"- "+s),
+      "","MISSING DECISIONS:",...result.missing.map((m,i)=>"- "+(qs[i]||m.question)),
+      "","NEXT STEPS:",...dispNextSteps().map(s=>"- "+s),
       "","DELIVERABLES CHECKLIST:",...result.deliverables_checklist.map(d=>"[ ] "+d.item),
       "","QUESTIONS FOR THE CLIENT:",...qs.map((q,i)=>(i+1)+". "+q)];
     return L.join("\n");
@@ -301,11 +309,11 @@ function App(){
   function briefMarkdown(){
     const qs=styledQuestions();
     return ["# Project Brief (draft) — BriefReady"+(briefTitle?" · "+briefTitle:""),"","**Readiness:** "+score+"% · **Project type:** "+result.project_type.replace(/_/g," ")+" · **Language:** "+(LANG_LABEL[result.language]||result.language),"",
-      "## Summary",result.summary||"","",
+      "## Summary",dispSummary(),"",
       "## Original request","> "+String(result.original_request).replace(/\n/g,"\n> "),"",
       "## ✅ Confirmed requirements",...result.confirmed.map(c=>"- "+c.text+"  \n  _Evidence: \""+c.evidence+"\"_"),
       "","## ⚠️ Unclear — to confirm",...result.unclear.map(u=>"- "+u.text),
-      "","## ❓ Missing decisions",...result.missing.map(m=>"- "+m.question),
+      "","## ❓ Missing decisions",...result.missing.map((m,i)=>"- "+(qs[i]||m.question)),
       "","## Deliverables checklist",...result.deliverables_checklist.map(d=>"- [ ] "+d.item),
       "","## Questions for the client",...qs.map((q,i)=>(i+1)+". "+q),
       "","---","_Generated with BriefReady — nothing was invented; every confirmed item quotes the client's own words._"].join("\n");
@@ -317,13 +325,13 @@ function App(){
     const rate=parseFloat((currentEntry&&currentEntry.rateOverride)||dayRate);
     const costOk=est&&isFinite(rate)&&rate>0&&rate<=1000000;
     const L=["PROJECT PROPOSAL (draft)"+(briefTitle?" — "+briefTitle:""),"",
-      "Summary: "+(result.summary||""),"",
+      "Summary: "+dispSummary(),"",
       "What we understood (confirmed):",...(result.confirmed.length?result.confirmed.map(c=>"- "+c.text):["- To be confirmed together."]),"",
-      "Still to decide:",...(result.missing.length?result.missing.map(m=>"- "+m.question):["- Nothing — every decision is covered."]),"",
+      "Still to decide:",...(result.missing.length?result.missing.map((m,i)=>"- "+(styledQuestions()[i]||m.question)):["- Nothing — every decision is covered."]),"",
       ...(est?["Indicative effort: "+est.low_days+"–"+est.high_days+" working days (includes "+est.contingency_percent+"% contingency for open points; confidence: "+est.confidence+"). This is a planning range, not a final quote.",""]:[]),
       ...(costEst?["Estimated cost: ₹"+costEst.low.toLocaleString("en-IN")+" – ₹"+costEst.high.toLocaleString("en-IN")+" ("+costEst.confidence+" confidence, includes "+contVal+"% contingency). Estimate only — not a quote. Final price depends on confirmed scope.",""]:[]),
       ...(costOk?["Indicative cost range: ₹"+Math.round(est.low_days*rate).toLocaleString("en-IN")+" – ₹"+Math.round(est.high_days*rate).toLocaleString("en-IN")+" at ₹"+rate.toLocaleString("en-IN")+"/day (includes "+est.contingency_percent+"% contingency). Indicative only — not a quote; taxes and third-party costs excluded.",""]:[]),
-      "Next steps:",...(result.next_steps||[]).map(s=>"- "+s),"",
+      "Next steps:",...dispNextSteps().map(s=>"- "+s),"",
       "Prepared with BriefReady from your own request — nothing was invented; every confirmed item quotes your words."];
     const b=new Blob([L.join("\n")],{type:"text/plain"}); const a=document.createElement("a");
     a.href=URL.createObjectURL(b); a.download="briefready-proposal.txt"; a.click();
@@ -517,7 +525,7 @@ function App(){
     try{localStorage.removeItem("br_hist_v3");}catch(e){}
     showToast("All briefs cleared.",{label:"Undo",fn:()=>{ setHistory(prev); try{localStorage.setItem("br_hist_v3",JSON.stringify(prev));}catch(e){} }});
   }
-  function openHist(h){ setText(h.full); setResult(h.result); setDone({}); setAnswers(""); setView("new"); }
+  function openHist(h){ setText(h.full); setResult(h.result); applyResultLang(h.result); setDone({}); setAnswers(""); setView("new"); }
   function deleteHist(i){
     const prev=history;
     const h=history.filter((_,j)=>j!==i); setHistory(h);
@@ -618,10 +626,10 @@ function App(){
   const bd = (result && result.readiness_breakdown) || null;
   const settledKeys = bd? (bd.settled||[]) : [];
   const qaFilledCount = result? result.client_questions.filter(q=>(qaAnswers[q]||"").trim()).length : 0;
-  const verdict = !result? null : score>=75? ["🟢 Ready to start","The key decisions are in place — confirm the remaining questions and you can begin.","v-ready"]
-    : score>=50? ["🟡 Nearly there","A few decisions are still open. Send the client questions below before quoting.","v-nearly"]
-    : score>=30? ["🟠 Needs key answers","Important decisions are missing"+(blockingCount?" ("+blockingCount+" blocking)":"")+" — do not start or quote yet.","v-needs"]
-    : ["🔴 Too vague yet","Most decisions are still missing. Send the questions below and use the follow-up round when the client replies.","v-vague"];
+  const verdict = !result? null : score>=75? [rt.vReady[0],rt.vReady[1],"v-ready"]
+    : score>=50? [rt.vNearly[0],rt.vNearly[1],"v-nearly"]
+    : score>=30? [rt.vNeeds[0],rt.vNeeds[1]+(blockingCount?" ("+blockingCount+" "+rt.blockingWord+")":""),"v-needs"]
+    : [rt.vVague[0],rt.vVague[1],"v-vague"];
   const ent = (result && result.entities) || {};
   const facts = [
     ...((ent.dates||[]).map(x=>"📅 "+x)),
@@ -845,26 +853,26 @@ function App(){
         {loading && <div className="panel"><div className="skel" style={{width:"40%"}}></div><div className="skel"></div><div className="skel"></div><div className="skel" style={{width:"70%"}}></div><p style={{color:"var(--muted)",fontSize:13.5}}>Reading the request and building your brief…</p></div>}
 
         {result && <div id="briefResult">
-          <div className="printhead"><h1>BriefReady — Project Brief (draft){briefTitle?" · "+briefTitle:""}</h1><p>{result.summary} · Readiness {score}%</p></div>
+          <div className="printhead"><h1>BriefReady — {rt.printTitle}{briefTitle?" · "+briefTitle:""}</h1><p>{dispSummary()} · {rt.statReadiness} {score}%</p></div>
           <div className="stats">
-            <div className="stat"><b style={{color:"#16a34a"}}><Count value={result.confirmed.length}/></b><span>Confirmed</span></div>
-            <div className="stat"><b style={{color:"#d97706"}}><Count value={result.unclear.length}/></b><span>Unclear</span></div>
-            <div className="stat"><b style={{color:"#dc2626"}}><Count value={result.missing.length}/></b><span>Missing decisions</span></div>
-            <div className="stat"><b style={{color:"#4f46e5"}}><Count value={result.client_questions.length}/></b><span>Client questions</span></div>
-            <div className="stat"><Ring value={score}/><span>Brief readiness</span></div>
-            <div className="stat"><b>{result.engine==="ai"?"🤖 AI":"⚙️ Rules"}</b><span>Analysis engine</span></div>
+            <div className="stat"><b style={{color:"#16a34a"}}><Count value={result.confirmed.length}/></b><span>{rt.statConfirmed}</span></div>
+            <div className="stat"><b style={{color:"#d97706"}}><Count value={result.unclear.length}/></b><span>{rt.statUnclear}</span></div>
+            <div className="stat"><b style={{color:"#dc2626"}}><Count value={result.missing.length}/></b><span>{rt.statMissing}</span></div>
+            <div className="stat"><b style={{color:"#4f46e5"}}><Count value={result.client_questions.length}/></b><span>{rt.statQuestions}</span></div>
+            <div className="stat"><Ring value={score}/><span>{rt.statReadiness}</span></div>
+            <div className="stat"><b>{result.engine==="ai"?"🤖 AI":rt.engineRules}</b><span>{rt.statEngine}</span></div>
           </div>
           {verdict && <div className={"card verdict "+verdict[2]} role="status">
             <div><b>{verdict[0]}</b><p>{verdict[1]}</p></div>
             <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} aria-label={"Readiness "+score+" percent"}><i style={{width:score+"%"}}></i></div>
             <b>{score}%</b>
-            <button className="ghost whybtn" aria-expanded={showWhy} onClick={()=>setShowWhy(!showWhy)}>{showWhy?"Hide":"Why this score?"}</button>
+            <button className="ghost whybtn" aria-expanded={showWhy} onClick={()=>setShowWhy(!showWhy)}>{showWhy?rt.whyHide:rt.whyShow}</button>
             {showWhy && <div className="why" style={{flexBasis:"100%"}}>
-              <div>Readiness = confirmed ÷ (confirmed + unclear + missing) = {result.confirmed.length} ÷ ({result.confirmed.length} + {result.unclear.length} + {result.missing.length}) = <b>{score}%</b>.</div>
-              {settledKeys.length>0 && <div style={{marginTop:6}}>✅ Already settled: {settledKeys.map(k=><span className="chip" key={k}>{k.replace(/_/g," ")}</span>)}</div>}
-              {blockingCount>0 && <div style={{marginTop:6}}>🚧 Blocking decisions still missing: {result.missing.filter(m=>BLOCKING.includes(m.key)).map(m=><span className="chip" key={m.key}>{m.key.replace(/_/g," ")}</span>)}</div>}
-              {result.unclear.length>0 && <div style={{marginTop:6}}>🟠 {result.unclear.length} unclear point(s) hold the score down until the client clarifies them.</div>}
-              {result.missing.length===0 && result.unclear.length===0 && <div style={{marginTop:6}}>🎉 Nothing is missing or unclear — this brief is ready to work from.</div>}
+              <div>{rt.whyFormula} = {result.confirmed.length} ÷ ({result.confirmed.length} + {result.unclear.length} + {result.missing.length}) = <b>{score}%</b>.</div>
+              {settledKeys.length>0 && <div style={{marginTop:6}}>{rt.settled} {settledKeys.map(k=><span className="chip" key={k}>{gapLabel(k)}</span>)}</div>}
+              {blockingCount>0 && <div style={{marginTop:6}}>{rt.blockingStill} {result.missing.filter(m=>BLOCKING.includes(m.key)).map(m=><span className="chip" key={m.key}>{gapLabel(m.key)}</span>)}</div>}
+              {result.unclear.length>0 && <div style={{marginTop:6}}>🟠 {result.unclear.length} {rt.unclearHold}</div>}
+              {result.missing.length===0 && result.unclear.length===0 && <div style={{marginTop:6}}>{rt.nothingWhy}</div>}
             </div>}
           </div>}
 
@@ -890,24 +898,24 @@ function App(){
 
           <div className="card summarycard" style={{marginTop:14}}>
             <h3>📌 {t.summary} <span className="langbadge">{LANG_LABEL[result.language]||result.language}</span> <span className="langbadge" style={{background:"#f0fdf4",color:"#166534"}}>{result.project_type.replace(/_/g," ")}</span></h3>
-            <p style={{margin:"0 0 8px"}}>{(uiLang!=="en"&&result.summary_i18n&&result.summary_i18n[uiLang])||result.summary}</p>
-            {(()=>{ const steps=(uiLang!=="en"&&result.next_steps_i18n&&result.next_steps_i18n[uiLang])||result.next_steps||[]; return steps.length>0 && <div><b style={{fontSize:13.5}}>{t.nextSteps}:</b><ul style={{margin:"6px 0 0",paddingLeft:20}}>{steps.map((s,i)=><li key={i} style={{fontSize:14}}>{s}</li>)}</ul></div>; })()}
-            {facts.length>0 && <div className="facts"><b>🔎 Extracted facts:</b>{facts.map((f,i)=><span className="fact" key={i}>{f}</span>)}</div>}
+            <p style={{margin:"0 0 8px"}}>{dispSummary()}</p>
+            {(()=>{ const steps=dispNextSteps(); return steps.length>0 && <div><b style={{fontSize:13.5}}>{t.nextSteps}:</b><ul style={{margin:"6px 0 0",paddingLeft:20}}>{steps.map((s,i)=><li key={i} style={{fontSize:14}}>{s}</li>)}</ul></div>; })()}
+            {facts.length>0 && <div className="facts"><b>{rt.facts}</b>{facts.map((f,i)=><span className="fact" key={i}>{f}</span>)}</div>}
             {(result.risk_flags||[]).length>0 && <div className="facts" role="status"><b>{t.watchOut}</b>{result.risk_flags.map(f=><span className="fact" key={f}>{(RISK_LABEL_I18N[uiLang]||RISK_LABEL)[f]||RISK_LABEL[f]||f.replace(/_/g," ")}</span>)}</div>}
-            {quote && <div className="facts" role="status"><b>🧾 {t.quoteCheck}:</b><span className="fact">{quote.can_quote?t.quoteSafe:t.quoteWait}</span><span className="fact">{quote.scope_items} scope item(s) · {quote.open_questions} open question(s)</span>{(quote.blockers||[]).map(b=><span className="fact" key={b}>🚧 {b.replace(/_/g," ")}</span>)}</div>}
-            {result.effort_estimate && <div className="facts" role="status"><b>{t.effort}:</b><span className="fact">{result.effort_estimate.low_days}–{result.effort_estimate.high_days} working days</span><span className="fact">+{result.effort_estimate.contingency_percent}% contingency</span><span className="fact">confidence: {result.effort_estimate.confidence}</span><span style={{color:"var(--muted)",fontSize:12.5}}>{result.effort_estimate.note}</span></div>}
+            {quote && <div className="facts" role="status"><b>🧾 {t.quoteCheck}:</b><span className="fact">{quote.can_quote?t.quoteSafe:t.quoteWait}</span><span className="fact">{quote.scope_items} {rt.scopeItems} · {quote.open_questions} {rt.openQuestions}</span>{(quote.blockers||[]).map(b=><span className="fact" key={b}>🚧 {gapLabel(b)}</span>)}</div>}
+            {result.effort_estimate && <div className="facts" role="status"><b>{t.effort}:</b><span className="fact">{result.effort_estimate.low_days}–{result.effort_estimate.high_days} {rt.workingDays}</span><span className="fact">+{result.effort_estimate.contingency_percent}% {rt.contingencyWord}</span><span className="fact">{rt.confidenceWord}: {result.effort_estimate.confidence==="high"?t.estConfHigh:result.effort_estimate.confidence==="medium"?t.estConfMedium:t.estConfLow}</span><span style={{color:"var(--muted)",fontSize:12.5}}>{blockingCount?rt.effortNoteBlockers:rt.effortNote}</span></div>}
             {result.effort_estimate && <div className="costrow"><b>{t.cost}:</b><label>{t.dayRate}<input type="number" min="0" max="1000000" step="100" inputMode="numeric" aria-label={t.dayRate} placeholder="e.g. 3000" value={dayRate} onChange={e=>setDayRate(e.target.value.slice(0,9))}/></label>{costOk?<span className="fact">₹{costLow.toLocaleString("en-IN")} – ₹{costHigh.toLocaleString("en-IN")}</span>:<span className="costnote">{t.costHint}</span>}{costOk && <span className="costnote">{t.costNote}</span>}{currentEntry && <label>{t.rateBrief}<input type="number" min="0" max="1000000" step="100" inputMode="numeric" aria-label={t.rateBrief} placeholder={dayRate||"e.g. 3000"} value={briefRate} onChange={e=>setBriefRate(e.target.value.slice(0,9))}/></label>}{briefRate && <button className="ghost" style={{padding:"6px 12px",fontSize:12.5}} onClick={()=>setBriefRate("")}>{t.useUsual}</button>}</div>}
-            {briefVersions.length>0 && <div className="versions"><b>{t.versionHistory}</b> <span style={{color:"var(--muted)",fontSize:12.5}}>(latest {briefVersions.length} kept, up to 10)</span><div className="vtimeline">{briefVersions.map((v,i)=><span key={i} style={{display:"contents"}}>{i>0 && <span className="varrow" aria-hidden="true">→</span>}<span className="vstep">v{i+1} · {v.source==="follow-up"?"Follow-up":"Analyse"} · {v.readiness}%<small>{v.when||""} · ✅ {v.confirmed} confirmed · ❓ {v.missing} missing</small></span></span>)}</div>
+            {briefVersions.length>0 && <div className="versions"><b>{t.versionHistory}</b> <span style={{color:"var(--muted)",fontSize:12.5}}>({rt.versionsKept.replace("{n}",briefVersions.length)})</span><div className="vtimeline">{briefVersions.map((v,i)=><span key={i} style={{display:"contents"}}>{i>0 && <span className="varrow" aria-hidden="true">→</span>}<span className="vstep">v{i+1} · {v.source==="follow-up"?rt.vFollowup:rt.vAnalyse} · {v.readiness}%<small>{v.when||""} · ✅ {v.confirmed} {rt.confirmedWord} · ❓ {v.missing} {rt.missingWord}</small></span></span>)}</div>
             {briefVersions.length>1 && (()=>{ const a=briefVersions[0],b=briefVersions[briefVersions.length-1];
               const d=(x,y)=>((y-x)>=0?"+":"")+(y-x);
-              return <div className="vdiff"><b>{t.versionDiff} (v1 → v{briefVersions.length}):</b> readiness {a.readiness}% → {b.readiness}% ({d(a.readiness,b.readiness)}) · ✅ confirmed {d(a.confirmed,b.confirmed)} · ❓ missing {d(a.missing,b.missing)}</div>; })()}
+              return <div className="vdiff"><b>{t.versionDiff} (v1 → v{briefVersions.length}):</b> {rt.readinessWord} {a.readiness}% → {b.readiness}% ({d(a.readiness,b.readiness)}) · ✅ {rt.confirmedWord} {d(a.confirmed,b.confirmed)} · ❓ {rt.missingWord} {d(a.missing,b.missing)}</div>; })()}
             </div>}
-            {result.request_stats && <p style={{color:"var(--muted)",fontSize:13,margin:"8px 0 0"}}>Request size: {result.request_stats.words} words · {result.request_stats.clauses} clauses{result.request_stats.vague_term_count? " · vague terms: "+result.request_stats.vague_terms.join(", "):" · no vague terms"}</p>}
-            {result.readiness_after!==undefined && <div className="resolved" style={{marginTop:10}}>🔄 Follow-up applied — readiness {result.readiness_before}% → {result.readiness_after}%.
-              {result.resolved_gaps.length>0 && <div className="stillmissing"><span>✅ Resolved:</span>{result.resolved_gaps.map(g=><span className="chip" key={g}>{g.replace(/_/g," ")}</span>)}</div>}
-              {result.resolved_gaps.length===0 && <div>No gaps resolved yet — the answers did not cover a missing decision.</div>}
-              {result.missing.length>0 && <div className="stillmissing"><span>⏳ Still missing:</span>{result.missing.map(m=><span className="chip" key={m.key}>{m.key.replace(/_/g," ")}</span>)}</div>}
-              {result.missing.length===0 && <div>🎉 Nothing missing — every decision is covered.</div>}
+            {result.request_stats && <p style={{color:"var(--muted)",fontSize:13,margin:"8px 0 0"}}>{rt.requestSize} {result.request_stats.words} {rt.wordsWord} · {result.request_stats.clauses} {rt.clausesWord}{result.request_stats.vague_term_count? " · "+rt.vagueTerms+" "+result.request_stats.vague_terms.join(", "):" · "+rt.noVague}</p>}
+            {result.readiness_after!==undefined && <div className="resolved" style={{marginTop:10}}>{rt.followApplied} {result.readiness_before}% → {result.readiness_after}%.
+              {result.resolved_gaps.length>0 && <div className="stillmissing"><span>{rt.resolved}</span>{result.resolved_gaps.map(g=><span className="chip" key={g}>{gapLabel(g)}</span>)}</div>}
+              {result.resolved_gaps.length===0 && <div>{rt.noResolved}</div>}
+              {result.missing.length>0 && <div className="stillmissing"><span>{rt.stillMissing}</span>{result.missing.map(m=><span className="chip" key={m.key}>{gapLabel(m.key)}</span>)}</div>}
+              {result.missing.length===0 && <div>{rt.nothingMissing}</div>}
             </div>}
           </div>
 
@@ -915,25 +923,25 @@ function App(){
 
           <div className="grid">
             <div className="card"><h3><span className="dot" style={{background:"#16a34a"}}></span>{t.confirmed}</h3>
-              {result.confirmed.length===0?<p className="ev">Nothing stated clearly yet.</p>:result.confirmed.map((c,i)=>
-                <div className="item confirmed" key={i}><button className="del" onClick={()=>removeItem("confirmed",i)}>✕</button><span contentEditable suppressContentEditableWarning>{c.text}</span>{c.confidence!==undefined && <span className="conf">{Math.round(c.confidence*100)}% sure</span>}<div className="ev">Evidence: "{c.evidence}"</div></div>)}
-              <div className="addrow"><input type="text" placeholder="Add a confirmed requirement…" value={newItem.confirmed} onChange={e=>setNewItem({...newItem,confirmed:e.target.value})} onKeyDown={e=>e.key==="Enter"&&addCustom("confirmed")}/><button className="ghost" onClick={()=>addCustom("confirmed")}>+ Add</button></div>
+              {result.confirmed.length===0?<p className="ev">{rt.nothingClear}</p>:result.confirmed.map((c,i)=>
+                <div className="item confirmed" key={i}><button className="del" onClick={()=>removeItem("confirmed",i)}>✕</button><span contentEditable suppressContentEditableWarning>{c.text}</span>{c.confidence!==undefined && <span className="conf">{Math.round(c.confidence*100)}% {rt.sure}</span>}<div className="ev">{rt.evidence} "{c.evidence}"</div></div>)}
+              <div className="addrow"><input type="text" placeholder={rt.addConfirmedPh} value={newItem.confirmed} onChange={e=>setNewItem({...newItem,confirmed:e.target.value})} onKeyDown={e=>e.key==="Enter"&&addCustom("confirmed")}/><button className="ghost" onClick={()=>addCustom("confirmed")}>{rt.addBtn}</button></div>
             </div>
             <div className="card"><h3><span className="dot" style={{background:"#d97706"}}></span>{t.unclear}</h3>
-              {result.unclear.length===0?<p className="ev">No vague wording found.</p>:result.unclear.map((u,i)=>
-                <div className="item unclear" key={i}><button className="del" onClick={()=>removeItem("unclear",i)}>✕</button>{u.text}{u.confidence!==undefined && <span className="conf">{Math.round(u.confidence*100)}% sure</span>}<div>{(u.vague_terms||[]).map((t,j)=><span className="chip" key={j}>{t}</span>)}</div></div>)}
+              {result.unclear.length===0?<p className="ev">{rt.noVagueFound}</p>:result.unclear.map((u,i)=>
+                <div className="item unclear" key={i}><button className="del" onClick={()=>removeItem("unclear",i)}>✕</button>{u.text}{u.confidence!==undefined && <span className="conf">{Math.round(u.confidence*100)}% {rt.sure}</span>}<div>{(u.vague_terms||[]).map((t,j)=><span className="chip" key={j}>{t}</span>)}</div></div>)}
             </div>
             <div className="card"><h3><span className="dot" style={{background:"#dc2626"}}></span>{t.missing}
-              {blockingCount>0 && <button className="ghost" style={{marginLeft:"auto",padding:"6px 12px",fontSize:12.5}} aria-pressed={onlyBlocking} onClick={()=>setOnlyBlocking(!onlyBlocking)}>{onlyBlocking?"Show all":"🚧 Blocking only ("+blockingCount+")"}</button>}</h3>
-              {onlyBlocking && blockingCount===0 && <p className="ev">No blocking decisions missing 🎉</p>}
-              {result.missing.length===0?<p className="ev">No gaps detected.</p>:result.missing.map((m,i)=>
-                (!onlyBlocking||BLOCKING.includes(m.key)) && <div className="item missing" key={i}><button className="del" onClick={()=>removeItem("missing",i)}>✕</button>{styledQuestions()[i]||m.question}<span className={"prio "+(BLOCKING.includes(m.key)?"blocking":i<4?"important":"normal")}>{BLOCKING.includes(m.key)?"BLOCKING":i<4?"IMPORTANT":"NORMAL"}</span></div>)}
-              <div className="addrow"><input type="text" placeholder="Add a missing decision / question…" value={newItem.missing} onChange={e=>setNewItem({...newItem,missing:e.target.value})} onKeyDown={e=>e.key==="Enter"&&addCustom("missing")}/><button className="ghost" onClick={()=>addCustom("missing")}>+ Add</button></div>
+              {blockingCount>0 && <button className="ghost" style={{marginLeft:"auto",padding:"6px 12px",fontSize:12.5}} aria-pressed={onlyBlocking} onClick={()=>setOnlyBlocking(!onlyBlocking)}>{onlyBlocking?rt.showAll:rt.blockingOnly+" ("+blockingCount+")"}</button>}</h3>
+              {onlyBlocking && blockingCount===0 && <p className="ev">{rt.noBlocking}</p>}
+              {result.missing.length===0?<p className="ev">{rt.noGaps}</p>:result.missing.map((m,i)=>
+                (!onlyBlocking||BLOCKING.includes(m.key)) && <div className="item missing" key={i}><button className="del" onClick={()=>removeItem("missing",i)}>✕</button>{styledQuestions()[i]||m.question}<span className={"prio "+(BLOCKING.includes(m.key)?"blocking":i<4?"important":"normal")}>{BLOCKING.includes(m.key)?rt.prioBlocking:i<4?rt.prioImportant:rt.prioNormal}</span></div>)}
+              <div className="addrow"><input type="text" placeholder={rt.addMissingPh} value={newItem.missing} onChange={e=>setNewItem({...newItem,missing:e.target.value})} onKeyDown={e=>e.key==="Enter"&&addCustom("missing")}/><button className="ghost" onClick={()=>addCustom("missing")}>{rt.addBtn}</button></div>
             </div>
-            <div className="card"><h3>✅ {t.checklist} <span style={{color:"#5b6478",fontWeight:400,fontSize:13}}>(confirmed only{result.deliverables_checklist.length?" · "+doneCount+"/"+result.deliverables_checklist.length+" done":""})</span>
-              {doneCount>0 && <button className="ghost" style={{marginLeft:"auto",padding:"6px 12px",fontSize:12.5}} onClick={()=>setDone({})}>↺ Reset ticks</button>}</h3>
+            <div className="card"><h3>✅ {t.checklist} <span style={{color:"#5b6478",fontWeight:400,fontSize:13}}>({rt.checklistNote}{result.deliverables_checklist.length?" · "+doneCount+"/"+result.deliverables_checklist.length+" "+rt.doneWord:""})</span>
+              {doneCount>0 && <button className="ghost" style={{marginLeft:"auto",padding:"6px 12px",fontSize:12.5}} onClick={()=>setDone({})}>{rt.resetTicks}</button>}</h3>
               {result.deliverables_checklist.length>0 && <div className="bar" style={{marginBottom:12}}><i style={{width:(doneCount/result.deliverables_checklist.length*100)+"%"}}></i></div>}
-              {result.deliverables_checklist.length===0?<p className="ev">No confirmed deliverables yet.</p>:result.deliverables_checklist.map((d,i)=>
+              {result.deliverables_checklist.length===0?<p className="ev">{rt.noDeliverables}</p>:result.deliverables_checklist.map((d,i)=>
                 <label className="check" key={i}><input type="checkbox" checked={!!done[i]} onChange={e=>setDone({...done,[i]:e.target.checked})}/><span style={{textDecoration:done[i]?"line-through":"none"}}>{d.item}</span></label>)}
             </div>
           </div>
@@ -941,19 +949,19 @@ function App(){
           <div className="card questionscard" style={{marginTop:14}}><h3>❓ {t.questionsFollowup} <span style={{color:"var(--muted)",fontWeight:400,fontSize:13}}>({styledQuestions().length})</span></h3>
             <p style={{color:"var(--muted)",fontSize:13,margin:"0 0 8px"}}>{t.qLangNote}</p>
             <div className="row" style={{margin:"0 0 10px"}}>
-              <span style={{fontSize:13.5,color:"#5b6478"}}>Tone:</span>
+              <span style={{fontSize:13.5,color:"#5b6478"}}>{rt.tone}</span>
               <select aria-label="Question tone" value={tone} onChange={e=>setTone(e.target.value)}>
-                <option value="polite">Polite (default)</option>
-                <option value="formal">Formal</option>
-                <option value="short">Short & direct</option>
+                <option value="polite">{rt.tonePolite}</option>
+                <option value="formal">{rt.toneFormal}</option>
+                <option value="short">{rt.toneShort}</option>
               </select>
             </div>
             {styledQuestions().map((q,i)=>
               <div className="check" key={i}><span className="qnum">{i+1}</span><span contentEditable suppressContentEditableWarning>{q}</span><button className="ghost qcopy" title="Copy this question" aria-label={"Copy question "+(i+1)} onClick={()=>copyOne(q)}>⧉</button></div>)}
             <div className="row">
               <button onClick={copyAll}>{t.copyBrief}</button>
-              <button className="ghost" onClick={copyQs}>Copy questions</button>
-              <button className="ghost" onClick={copyAnswerForm}>📝 Copy answer form</button>
+              <button className="ghost" onClick={copyQs}>{rt.copyQuestions}</button>
+              <button className="ghost" onClick={copyAnswerForm}>{rt.copyAnswerForm}</button>
               <button className="ghost" title="Alt+L" onClick={shareLink}>{t.share}</button>
               <button className="ghost" title="Alt+Q" onClick={shareQuestionsLink}>{t.qShare}</button>
               <button className="ghost" onClick={whatsapp}>💬 WhatsApp</button>
@@ -963,7 +971,7 @@ function App(){
               <button className="ghost" onClick={downloadJson}>⬇ JSON</button>
               <button className="ghost" onClick={downloadImage}>{t.imageCard}</button>
               <button className="ghost" title="Alt+P" onClick={downloadProposal}>{t.proposal}</button>
-              <button className="ghost" onClick={()=>window.print()}>🖨 Print / PDF</button>
+              <button className="ghost" onClick={()=>window.print()}>{rt.printPdf}</button>
               <button className="ghost" onClick={printProposal}>{t.proposalPdf}</button>
               <button className="ghost" onClick={printQuestions}>{t.questionsCard}</button>
               <label style={{fontSize:13.5,color:"#5b6478"}}>{t.reminderWhen}
@@ -977,41 +985,41 @@ function App(){
             </div>
             <div className="followup" style={{marginTop:16,borderTop:"1px solid var(--line)",paddingTop:14}}>
               <button type="button" className="ghost followToggle" aria-expanded={followOpen} aria-controls="followupBody" onClick={()=>setFollowOpen(!followOpen)}>
-                <span>{followOpen?t.followHide:t.followToggle}{qaFilledCount>0?" ("+qaFilledCount+" answered)":""}</span>
+                <span>{followOpen?t.followHide:t.followToggle}{qaFilledCount>0?" ("+qaFilledCount+" "+rt.answeredWord+")":""}</span>
                 <span className={"chev"+(followOpen?" open":"")} aria-hidden="true">▾</span>
               </button>
               <div id="followupBody" className={"followBody"+(followOpen?" open":"")} aria-hidden={!followOpen}>
                 <div className="followInner">
-            <p style={{color:"var(--muted)",fontSize:14,marginTop:0}}>Paste the client's replies below, or answer each question in its own box. The brief updates itself: answered gaps move to Confirmed and the readiness score rises.</p>
+            <p style={{color:"var(--muted)",fontSize:14,marginTop:0}}>{rt.followIntro}</p>
             {result.client_questions.length>0 && <div>
-              <b style={{fontSize:14}}>✍️ Answer each question ({qaFilledCount} of {result.client_questions.length} answered)</b>
+              <b style={{fontSize:14}}>{rt.answerEach} ({qaFilledCount}/{result.client_questions.length} {rt.answeredOf})</b>
               {result.client_questions.map((q,i)=><div className="qa" key={i}>
                 <label htmlFor={"qa-"+i}>{i+1}. {styledQuestions()[i]||q}</label>
                 <textarea id={"qa-"+i} aria-label={"Answer to question "+(i+1)} value={qaAnswers[q]||""}
                   onChange={e=>setQaAnswers({...qaAnswers,[q]:e.target.value.slice(0,1000)})}
-                  placeholder="Client's answer to this question…"></textarea>
+                  placeholder={rt.answerPh}></textarea>
               </div>)}
-              {qaFilledCount>0 && <button className="ghost" onClick={()=>{ const next={...qaAnswers}; result.client_questions.forEach(q=>delete next[q]); setQaAnswers(next); }}>Clear answer boxes</button>}
-              <p style={{color:"var(--muted)",fontSize:13}}>💾 Answer boxes auto-save in this browser — a refresh will not lose them.</p>
+              {qaFilledCount>0 && <button className="ghost" onClick={()=>{ const next={...qaAnswers}; result.client_questions.forEach(q=>delete next[q]); setQaAnswers(next); }}>{rt.clearBoxes}</button>}
+              <p style={{color:"var(--muted)",fontSize:13}}>{rt.boxesAutosave}</p>
             </div>}
-            <textarea aria-label="Client answers" style={{minHeight:90}} value={answers} onChange={e=>setAnswers(e.target.value.slice(0,MAX_CHARS+200))} placeholder="e.g. Budget is Rs 40,000. Deadline is 20 January 2027. We will provide all photos and prices by 10 January."></textarea>
+            <textarea aria-label="Client answers" style={{minHeight:90}} value={answers} onChange={e=>setAnswers(e.target.value.slice(0,MAX_CHARS+200))} placeholder={rt.answersPh}></textarea>
             <div style={{display:"flex",justifyContent:"space-between",fontSize:12.5,color:"var(--muted)",marginTop:6}}>
-              <span>{answers.length>MAX_CHARS?"⚠️ Over the 8,000-character limit.":answers.trim()?"💾 Answers auto-saved in this browser.":""}</span>
+              <span>{answers.length>MAX_CHARS?rt.overLimit:answers.trim()?rt.answersAutosave:""}</span>
               <span>{answers.length} / {MAX_CHARS}</span>
             </div>
-            {answers.trim() && result.client_questions.length>0 && <div className="row" style={{margin:"10px 0 0"}}><button className="ghost" onClick={splitAnswers}>↪ Split pasted replies into answer boxes</button></div>}
-            <div className="row"><button onClick={followup} disabled={followLoading||(!answers.trim()&&qaFilledCount===0)||answers.length>MAX_CHARS}>{followLoading?<span><span className="spin"></span>Updating…</span>:"🔄 Update brief with answers"}</button>
-            {answers && <button className="ghost" onClick={()=>setAnswers("")}>Clear answers</button>}</div>
+            {answers.trim() && result.client_questions.length>0 && <div className="row" style={{margin:"10px 0 0"}}><button className="ghost" onClick={splitAnswers}>{rt.splitReplies}</button></div>}
+            <div className="row"><button onClick={followup} disabled={followLoading||(!answers.trim()&&qaFilledCount===0)||answers.length>MAX_CHARS}>{followLoading?<span><span className="spin"></span>{rt.updating}</span>:rt.updateBrief}</button>
+            {answers && <button className="ghost" onClick={()=>setAnswers("")}>{rt.clearAnswers}</button>}</div>
                 </div>
               </div>
             </div>
           </div>
-          <p className="foot">Tip: click any line to edit it. Nothing you paste is stored on the server.</p>
+          <p className="foot">{rt.tip}</p>
           <nav className="mobilebar" aria-label="Brief actions">
-            <button onClick={copyAll}>📋 Copy</button>
-            <button onClick={copyAnswerForm}>📝 Questions</button>
-            <button onClick={shareLink}>🔗 Share</button>
-            <button onClick={()=>window.print()}>🖨 PDF</button>
+            <button onClick={copyAll}>{rt.mCopy}</button>
+            <button onClick={copyAnswerForm}>{rt.mQuestions}</button>
+            <button onClick={shareLink}>{rt.mShare}</button>
+            <button onClick={()=>window.print()}>{rt.mPdf}</button>
           </nav>
         </div>}
         {!result && !loading && <div className="panel empty"><span className="big">🪄</span><b>Paste a request to begin</b>BriefReady turns a vague client message into a structured brief — confirmed requirements, unclear wording, missing decisions and the exact questions to ask next.</div>}

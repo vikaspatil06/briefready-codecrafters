@@ -1041,5 +1041,36 @@ check("cost estimate logic present (base ranges + budget parse)",
                                             "What drives this", "Client budget")),
       f"HTTP {hs}")
 
+# --- Result language follows request language (Hindi/Marathi) ---
+import re as _re
+_dev = lambda t: bool(_re.search(r"[\u0900-\u097F]", t or ""))
+s, d = post("/analyse", {"request": "ग्राहकों को रोज़ाना टिफिन ऑर्डर करने की सुविधा चाहिए। ऑर्डर की डिलीवरी को ट्रैक करने की क्षमता चाहिए। ऐप को जल्दी बनाना है। बजट 30,000 रुपये है।"})
+check("Hindi result: language hi + missing/questions/summary/next-steps in Hindi",
+      s == 200 and d.get("language") == "hi"
+      and d.get("missing") and all(_dev(m.get("question_i18n", {}).get("hi")) for m in d["missing"])
+      and all(_dev(q) for q in d.get("client_questions_i18n", {}).get("hi", []))
+      and _dev(d.get("summary_i18n", {}).get("hi"))
+      and all(_dev(x) for x in d.get("next_steps_i18n", {}).get("hi", [])),
+      f'{d.get("language")} {d.get("missing")}'[:300])
+s, d = post("/analyse", {"request": "आमच्या कोचिंग क्लासेससाठी विद्यार्थ्यांची फी आणि हजेरी ट्रॅक करायची आहे. पालकांना SMS ने माहिती मिळावी. बजेट 25,000 रुपये आहे. वर्ग पुढच्या महिन्यात सुरू होतील."})
+check("Marathi result: language mr + missing/questions/summary/next-steps in Marathi",
+      s == 200 and d.get("language") == "mr"
+      and d.get("missing") and all(_dev(m.get("question_i18n", {}).get("mr")) for m in d["missing"])
+      and all(_dev(q) for q in d.get("client_questions_i18n", {}).get("mr", []))
+      and _dev(d.get("summary_i18n", {}).get("mr"))
+      and all(_dev(x) for x in d.get("next_steps_i18n", {}).get("mr", [])),
+      f'{d.get("language")} {d.get("missing")}'[:300])
+s, d = post("/followup", {"original_request": "ग्राहकों को रोज़ाना टिफिन ऑर्डर करने की सुविधा चाहिए। बजट 30,000 रुपये है।",
+                          "answers": "Deadline is 20 January 2027. We will provide all content and photos. Online payment by UPI."})
+check("Hindi follow-up keeps language hi + Hindi missing questions",
+      s == 200 and d.get("language") == "hi"
+      and all(_dev(m.get("question_i18n", {}).get("hi")) for m in d.get("missing", [])),
+      f'{d.get("language")}'[:200])
+check("homepage serves result-language UI (RSTR hi/mr + auto-follow note)",
+      hs == 200 and all(x in home for x in ("RSTR", "बाकी निर्णय", "रोकने वाला",
+                                            "अडवणारा", "followIntro",
+                                            "brief follows the request language")),
+      f"HTTP {hs}")
+
 print(f"\nRESULT: {passed} passed, {failed} failed")
 raise SystemExit(1 if failed else 0)

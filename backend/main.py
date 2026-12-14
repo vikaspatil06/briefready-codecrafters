@@ -484,7 +484,8 @@ def llm_extract(text: str) -> dict | None:
     prompt = (
         "You analyse client project requests for freelancers. Read the request and split it into requirements.\n"
         "The request may be in English, Hindi, Marathi, or mixed Hinglish. "
-        "Understand it in its own language; write the 'text' of each requirement in the SAME language as the request, "
+        "Understand it in its own language; write the 'text' of each requirement, the 'summary' and every 'next_steps' item "
+        "in the SAME language as the request (Hindi request = Hindi summary and next steps; Marathi request = Marathi), "
         "but keep 'evidence' as an exact quote from the request.\n"
         "Return ONLY JSON: {\"confirmed\": [...], \"unclear\": [...], \"language\": \"en|hi|mr|hinglish\", "
         "\"summary\": \"<one-line summary of the project>\", \"next_steps\": [\"<next step>\", ...]}\n"
@@ -580,7 +581,17 @@ def build_brief(text: str) -> dict:
     extracted = llm_result or rule_based_extract(text)
     engine_used = "ai" if llm_result else "rules"
     project_type = detect_project_type(text)
-    language = (llm_result or {}).get("language") or detect_language(text)
+    detected = detect_language(text)
+    llm_lang = (llm_result or {}).get("language")
+    # A Hindi/Marathi (Devanagari) request must report hi/mr even if the
+    # model mislabels it, so the UI can present the whole brief in that
+    # language. Hinglish stays hinglish (UI keeps the interface language).
+    if detected in ("hi", "mr"):
+        language = detected
+    elif llm_lang in ("hi", "mr") and detected != "hinglish":
+        language = llm_lang
+    else:
+        language = detected
     missing = gap_check(text, project_type)
     questions = [m["question"] for m in missing]
     questions_i18n = {
@@ -613,6 +624,18 @@ def build_brief(text: str) -> dict:
     stats = request_stats(text, extracted, missing)
     summary = (llm_result or {}).get("summary") or make_summary(text, project_type, extracted.get("confirmed", []))
     next_steps = (llm_result or {}).get("next_steps") or make_next_steps(missing, extracted.get("unclear", []))
+    summary_i18n = make_summary_i18n(project_type, extracted.get("confirmed", []))
+    next_steps_i18n = make_next_steps_i18n(missing, extracted.get("unclear", []))
+    # AI summary/next-steps are written in the request language (see prompt),
+    # so for a Hindi/Marathi brief they are the localised versions.
+    if language in ("hi", "mr") and llm_result:
+        if llm_result.get("summary"):
+            summary_i18n[language] = llm_result["summary"]
+        if llm_result.get("next_steps"):
+            next_steps_i18n[language] = llm_result["next_steps"]
+    for m in missing:  # additive: per-item localised question text
+        m["question_i18n"] = {lang: QUESTION_I18N[lang].get(m["key"], m["question"])
+                              for lang in ("hi", "mr")}
     return {
         "original_request": text,
         "engine": engine_used,
@@ -620,11 +643,9 @@ def build_brief(text: str) -> dict:
         "project_type": project_type,
         "language": language,
         "summary": summary,
-        "summary_i18n": make_summary_i18n(
-            project_type, extracted.get("confirmed", [])),
+        "summary_i18n": summary_i18n,
         "next_steps": next_steps,
-        "next_steps_i18n": make_next_steps_i18n(
-            missing, extracted.get("unclear", [])),
+        "next_steps_i18n": next_steps_i18n,
         "entities": extract_entities(text),
         "readiness_score": readiness,
         "readiness_breakdown": breakdown,
@@ -665,6 +686,10 @@ def followup(payload: FollowupIn):
     # Merge: answers appended as the client's replies, re-analysed as one brief.
     merged_text = original + "\n\nClient's answers to the questions:\n" + answers
     after = build_brief(merged_text)
+    if before.get("language") in ("hi", "mr"):
+        # The merged text mixes in English Q/A scaffolding; the brief still
+        # belongs to the original Hindi/Marathi request.
+        after["language"] = before["language"]
     before_keys = {m["key"] for m in before["missing"]}
     after_keys = {m["key"] for m in after["missing"]}
     resolved = sorted(before_keys - after_keys)

@@ -45,8 +45,9 @@ missing decisions before work begins.
 
 1. **Multilingual understanding** — Hindi, Marathi and Hinglish requests are
    understood in their own language; summary, next steps and client questions
-   are also generated in Hindi and Marathi, and the interface itself switches
-   between English / हिन्दी / मराठी. *(Verified live: a Hindi request is
+   are also generated in Hindi and Marathi, and the whole result follows the
+   request language automatically — Hindi request, Hindi brief; Marathi
+   request, Marathi brief (toggle still overrides manually). *(Verified live: a Hindi request is
    detected and analysed in Hindi.)*
 2. **Shareable brief export** — one click copies a link that opens the exact
    brief, no account needed, plus clean PDF/print and other exports.
@@ -100,7 +101,7 @@ Frontend edits go in `frontend/app.jsx`; rebuild `app.js` from it.
 
 ## Testing
 
-**236/236 automated checks passing**, all on synthetic requests invented by
+**242/242 automated checks passing**, all on synthetic requests invented by
 the team (English, Hindi, Marathi, Hinglish, follow-up scenarios, edge
 cases). Run them with `python test-round3.py`. Results are in
 `test-results-round3.md`.
