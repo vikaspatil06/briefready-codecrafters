@@ -1,58 +1,39 @@
-# BriefReady Round 3 — Local Test Results (updated 14 Dec 2026, final run)
+# BriefReady — Test Results
 
-Engine v3, rule-engine path (no LLM_API_KEY set locally — the AI path is
-verified separately on the live Render service, where the Groq key is set).
-Test script: `test-round3.py` (run with the local server on :8000).
+**242 passed, 0 failed** (final run, 14 Dec 2026).
 
-## Result: 242 passed, 0 failed (236 at 13 Dec close + 2 cost-estimation card + 4 result-language checks on 14 Dec)
+Tests run against the local rule-engine path (no `LLM_API_KEY` needed).
+The AI path is verified separately on the live site, where the key is set.
+All test data is synthetic — invented by the team, no real client data.
 
-| Suite | Checks | Result |
-|---|---|---|
-| /health (engine v3) | 1 | PASS |
-| /analyse — 10 synthetic Round 2 requests | 50 | PASS (all: 200, all fields, vague terms flagged, ≥3 questions, no invented requirements) |
-| /analyse — Hindi, Marathi, Hinglish | 15 | PASS (language detected hi/mr/hinglish; Hindi "जल्दी" flagged; Hindi + Marathi budgets settled from रुपये amounts) |
-| Multilingual specifics | 5 | PASS |
-| /followup (bakery + budget/deadline/menu/delivery/UPI answers) | 4 | PASS — readiness rises, budget + deadline resolved, answered items appear in Confirmed with the answer as evidence |
-| Reliability edge cases | 6 | PASS — empty request → 400, over-long (9,000 chars) → 400, bad JSON → 422 (no crash), empty follow-up answers → 400, same request twice → identical readiness, gibberish input → 200 |
-| Extra synthetic + regressions (12 Dec 22:21) | 13 | PASS — detailed request settles budget/deadline/platform/content/payment/definition-of-done; irrelevant follow-up answers resolve NO gaps (regression: "rs" substring inside "answers" previously resolved budget — keyword matching is now word-boundary for ASCII); "app" in "happy"/"rs" in "first" settle nothing; script-tag + emoji + tiny inputs → 200; exactly 8,000 chars → 200; missing/null field → 422; empty follow-up original → 400; homepage serves dashboard + new features |
+## How to run
 
-| Extraction upgrades (12 Dec 23:21) | 11 | PASS — relative deadlines settle ("in 2 weeks", "by next Friday", Hinglish "2 hafte mein", Marathi "आठवड्यात") while "soon/ASAP" do not; budget ranges "40-50k" and bare "2 lakh" settle budget, "50k users" does not; Razorpay/OTP/Tamil settle payment/login/language; money entities de-duplicated; follow-up with range + relative deadline resolves budget + deadline |
+```bash
+cd backend && uvicorn main:app --port 8000   # start the server
+python test-round3.py                        # from the project root
+```
 
-| Project types + entities + hygiene (13 Dec 00:21) | 10 | PASS — restaurant/real-estate/healthcare detection; project gaps settled when already answered (menu/tables, listings/filters, patient privacy, domain/pages); email/phone/URL entities; greeting not a requirement; bullet/semicolon clauses; vague-term de-dupe; "hai" inside "chair" is not Hinglish; PWA manifest serves |
+Exit code 0 means every check passed.
 
-| Events/legal packs + readiness breakdown (13 Dec 01:21) | 8 | PASS — events (guest count/venue) and legal (confidentiality/consultation) detection, gaps asked when unanswered and settled when already stated; additive `readiness_breakdown` counts match the brief and settled never overlaps missing; per-question Q/A follow-up answers resolve budget + deadline; homepage serves run-4 features |
+## What is covered
+
+| Area | What is checked |
+|---|---|
+| Health | `/health` responds, engine v3 |
+| Analyse (13 requests) | English, Hindi, Marathi and Hinglish requests return all brief fields, detect the right language, flag vague terms, generate ≥3 client questions, and never invent "confirmed" requirements |
+| Multilingual | Hindi/Marathi/Hinglish budgets and deadlines are understood; the whole result follows the request language (Hindi request → Hindi brief, Marathi → Marathi) |
+| Follow-up round | Client answers resolve gaps (budget, deadline, …), move to Confirmed with the answer as evidence, and readiness rises |
+| Reliability | Empty, over-long (9,000 chars), malformed JSON, missing/null fields, gibberish and script-tag input never crash the API; exactly 8,000 chars works; repeat calls are consistent |
+| 43 project types | Each type (bakery, kirana, pharmacy, coaching, hotel, salon, jewellery, …) asks its own domain questions when unanswered — and never re-asks what the request already answered |
+| Extraction quality | Budget ranges ("40–50k", "2 lakh"), relative deadlines ("in 2 weeks", "2 hafte mein"), contact entities, and word-boundary matching ("app" inside "happy" settles nothing) |
+| Brief quality | Readiness breakdown, quote-readiness check, risk flags, effort estimate, request stats |
+| Homepage | Dashboard features, cost estimation card with controls, Questions & follow-up, EN/HI/MR strings, PWA manifest and offline service worker are served |
 
 ## Notes
-- Frontend served locally (HTTP 200) with dashboard + new
-  feature strings present ("My briefs", "Follow-up round", "Copy share
-  link", "Markdown", "Keyboard shortcuts", "Start from a template",
-  "Draft auto-saved", "Export backup", "Import backup", "Still missing",
-  og meta + SVG favicon); JSX parses clean (@babel/parser).
-  Headless-Chromium render check could not load the React/Babel CDN from
-  the sandbox (baseline file behaves identically) — visual check pending
-  in a real browser.
-- One failure found during the run was a bug in the test script itself
-  (it POSTed to GET-only /health); fixed, full suite re-run green.
-- AI path (Groq gpt-oss-120b) was verified live in Round 2 and is unchanged
-  in v3 except for the multilingual prompt additions and one retry on
-  transient failures; it must be re-verified on Render after deploy.
-- Final day (14 Dec): mobile-ready layout, styled arrow cursor, readable modal, combined Questions & follow-up, automatic controllable cost estimation card, result follows request language (full Hindi/Marathi briefs), judge-simple README. Deployed and verified live on Render (health OK, Hindi analysis in Hindi).
 
-| Fitness/salon packs, request stats, risk flags (13 Dec 02:21) | 9 | PASS — fitness/salon types detected (salon wins over generic booking) with plan/schedule and service/stylist gaps asked only when unanswered; request_stats counts words/clauses/vague terms; risk_flags catch urgent-without-date + no budget + many vague terms, stay empty on a complete request, flag very short requests; homepage serves tour/sort/filter/watch-out markers |
-| Travel/manufacturing packs + quote readiness (13 Dec 03:21) | 9 | PASS — travel (itinerary/booking) and manufacturing (capacity/quality) gaps asked only when unanswered; quote_readiness blocks quoting on vague requests with named blockers, clears on complete requests and after follow-up answers, counts scope/open questions; homepage serves quote-check/image-card/split-replies/localised markers |
-| Logistics/agriculture packs, effort estimate, offline SW (13 Dec 04:21) | 8 | PASS — logistics (fleet coverage/tracking & proof of delivery) and agriculture (produce & season/collection & payment) gaps asked only when unanswered; effort_estimate gives low confidence + contingency on vague requests and a tighter range on complete ones (planning range, not a price); sw.js serves and never caches API calls; homepage serves effort/proposal/samples/a11y markers |
-| Version history, cost range, sample tags, shortcuts, print (13 Dec 05:21) | 6 | PASS — homepage serves version-history timeline markers (EN/HI/MR), cost-range worksheet (day rate persisted, "indicative only — not a quote", HI/MR labels), numeric effort days + contingency for the cost maths, sample tags + tag filter, Alt+P/Alt+L shortcuts in help, print polish (@page margins, no orphan headings). Frontend-only; backend unchanged |
-| NGO/construction packs + HI/MR client questions (13 Dec 06:21) | 6 | PASS — NGO (donation receipts/volunteer roles) and construction/interiors (site scope/material approval) gaps asked only when unanswered; `client_questions_i18n` returns Hindi + Marathi questions parallel to English (बजट/बजेट present); homepage serves version-diff, proposal-PDF print mode, localised answer labels and hi-IN/mr-IN voice markers |
-| HI/MR summary + next steps, sparkline, per-brief rate, .ics reminder (13 Dec 07:21) | 3 | PASS — `summary_i18n`/`next_steps_i18n` return Hindi + Marathi summary and next steps parallel to English (वेबसाइट/बजट/बजेट present; complete request says brief is ready in all three languages); homepage serves sparkline (Readiness trend), per-brief rate override (rateOverride, "Use my usual rate"), follow-up reminder (.ics, BEGIN:VCALENDAR, Alt+R) markers |
-| Photography/automotive packs, health badge, questions-only link, sample presets (13 Dec 08:21) | 6 | PASS — photography (shoot packages/album delivery) and automotive (vehicle services/service capacity) gaps asked only when unanswered, Hindi/Marathi questions + summary labels for the new packs; homepage serves health badge (Healthy/Watch/At risk), questions-only `#q=` link, sample follow-up presets and Alt+Q markers |
-| Pet-care/tuition packs, reminder date choice, questions card (13 Dec 09:21) | 6 | PASS — pet care (services/prices, capacity/vaccination/pickup) and tuition (batch size/timings, parent progress reports) gaps asked only when unanswered, Hindi/Marathi questions + summary labels for the new packs; homepage serves reminder date choice (tomorrow/3 days/1 week, persisted), printable questions card (print-questions) and new sample markers |
-| Cleaning/tailoring packs, duplicate merge (13 Dec 10:21) | 6 | PASS — cleaning (scope/area & verified staff) and tailoring (garment types/fitting & delivery) gaps asked only when unanswered, Hindi/Marathi questions + summary labels; homepage serves duplicate-merge (normReq) markers |
-| Home-services/printing packs, bulk select (13 Dec 11:21) | 6 | PASS — home services (trades & charges/visit charge & emergency) and printing (products & prices/artwork & proof) gaps asked only when unanswered, Hindi/Marathi questions + summary labels; homepage serves bulk-select export/delete markers |
-| Jewellery/furniture packs, bulk pin/unpin (13 Dec 12:21) | 6 | PASS — jewellery (collections & gold-rate pricing/hallmark & exchange trust) and furniture (range & custom sizes/delivery, installation & warranty) gaps asked only when unanswered, Hindi/Marathi questions + summary labels (29 project types); homepage serves bulk pin/unpin + new sample markers |
-| Grocery/pharmacy packs, bulk archive, presets (13 Dec 13:21) | 6 | PASS — grocery/kirana (categories & delivery slots/minimum order, UPI/cash & monthly khata) and pharmacy (prescription upload & verification, delivery/refill reminders/cold-chain) gaps asked only when unanswered and settled when stated, both packs beating generic ecommerce on "kirana store online orders" / "medical store home delivery", Hindi/Marathi questions + summary labels (31 project types); homepage serves bulk archive/unarchive + Archived filter + new sample/template markers |
-| Optical/florist packs, per-brief archive, presets (13 Dec 14:21) | 6 | PASS — optical (frames/brands & prices, home trial, in-store eye testing/prescription fitting) and florist (occasions & price ranges, same-day delivery/freshness/message card) gaps asked only when unanswered and settled when stated, both packs beating generic ecommerce, Hindi/Marathi questions + summary labels (33 project types); homepage serves per-brief archive toggle + archive counts + kirana/pharmacy follow-up preset markers |
-| Mobile-repair/laundry packs, archived search, presets (13 Dec 15:21) | 6 | PASS — mobile_repair (devices/brands & repair prices, doorstep vs in-store, repair warranty/genuine parts/data safety) and laundry (per-kg/per-piece wash/iron/dry-clean prices, express, pickup/delivery slots/turnaround/minimum order) gaps asked only when unanswered and settled when stated, both packs beating generic booking/cleaning/ecommerce, Hindi/Marathi questions + summary labels (35 project types); homepage serves include-archived-in-search checkbox + optical/florist follow-up preset markers |
-| Coaching-institute/bakery-cafe packs, presets (13 Dec 16:21) | 6 | PASS — coaching_institute (courses/batch timings & sizes/demo class, fee structure & instalments, enquiry/admission flow) and bakery_cafe (menu with prices/custom-cake pre-orders, seating/takeaway/opening hours/daily specials) gaps asked only when unanswered and settled when stated, coaching wording not stealing plain maths tuition, bakery/cafe beating generic restaurant/ecommerce, Hindi/Marathi questions + summary labels (37 project types); homepage serves new samples/templates + mobile-repair/laundry follow-up preset markers |
-| Catering/daycare packs, presets, cleanup (13 Dec 17:21) | 6 | PASS — catering (events/menus per-plate prices & minimum guests, food tasting/advance booking & cancellation terms) and daycare_preschool (age groups/children per class/timings & meals, child safety/authorised pickup/CCTV & daily updates/fees per term) gaps asked only when unanswered and settled when stated, catering beating generic events and daycare beating generic education without stealing wedding-planner/tuition/coaching wording, Hindi/Marathi questions + summary labels (39 project types); homepage serves new samples/templates + coaching/cafe follow-up preset markers |
-| Hotel/driving-school packs, presets (13 Dec 18:21) | 6 | PASS — hotel_homestay (room types/nightly tariffs & occupancy/meals, check-in-out times/booking confirmation & cancellation-refund policy) and driving_school (car/bike courses/learner-permanent licence & RTO test support/fees, training vehicles/lesson slots/pickup points) gaps asked only when unanswered and settled when stated, hotel beating generic travel/booking and driving school beating generic education, Hindi/Marathi questions + summary labels (41 project types); homepage serves new samples/templates + catering/daycare follow-up preset markers |
-| Rental/packers-movers packs, presets (13 Dec 19:21) | 6 | PASS — rental_service (vehicles/items with daily rental rates & fuel/km limit, security deposit/documents & late-return/damage terms) and packers_movers (local/intercity shifting with packing/unpacking & loading/unloading, charges by distance/house size after survey/transit insurance & advance booking) gaps asked only when unanswered and settled when stated, rental beating generic real-estate and packers beating generic logistics, Hindi/Marathi questions + summary labels (43 project types); homepage serves new samples/templates + hotel/driving follow-up preset markers |
+- Regression cases found during development stay in the suite (for example:
+  irrelevant follow-up answers must resolve no gaps).
+- Final-day additions (14 Dec): mobile-ready layout, styled arrow cursor,
+  readable modal, combined Questions & follow-up, automatic controllable
+  cost estimation card, full Hindi/Marathi result language — deployed and
+  verified live on Render.

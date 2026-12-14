@@ -1,9 +1,37 @@
-"""Round 3 local test suite — rule-engine path (no LLM_API_KEY locally).
-Covers: 10 synthetic Round 2 requests, Hindi, Marathi, Hinglish, follow-up,
-and reliability edge cases (empty, over-long, bad JSON, repeat calls).
-Run: python test-round3.py  (server must be running on :8000)
+"""BriefReady — automated test suite (242 checks).
+
+What it covers
+--------------
+- /health and /analyse on 13 synthetic client requests (English, Hindi,
+  Marathi, Hinglish): response fields, language detection, vague terms
+  flagged, client questions generated, nothing invented as "confirmed".
+- Multilingual behaviour: budgets/deadlines settled in Hindi, Marathi and
+  Hinglish; the result follows the request language (full Hindi/Marathi
+  briefs).
+- /followup: client answers resolve gaps and readiness rises.
+- Reliability: empty / over-long / malformed input, boundary sizes,
+  repeat calls, gibberish — the API must not crash.
+- All 43 project types: domain gaps are asked when unanswered and never
+  re-asked when the request already answered them.
+- Homepage markers: dashboard features, cost estimation card, PWA
+  manifest, EN/HI/MR strings are served.
+
+How to run
+----------
+Start the server first (rule-engine path; no LLM_API_KEY needed):
+
+    cd backend && uvicorn main:app --port 8000
+
+Then, from this folder:
+
+    python test-round3.py
+
+Exit code 0 means every check passed. All test data is synthetic.
 """
-import json, urllib.request, urllib.error
+import json
+import re
+import urllib.error
+import urllib.request
 
 BASE = "http://localhost:8000"
 passed, failed = 0, 0
@@ -111,7 +139,7 @@ check("same request twice -> identical readiness", s1 == s2 == 200 and d1["readi
 s, d = post("/analyse", {"request": "!!! ??? ..."})
 check("gibberish input -> 200, no crash", s == 200, f"HTTP {s}")
 
-print("== extra synthetic + regression cases (12 Dec 2026) ==")
+print("== extra synthetic + regression cases ==")
 detailed = ("Build a website for my bakery. Budget is Rs 50,000. Deadline is 20 January 2027. "
             "It must work on mobile and desktop. We will provide all photos, menu and prices. "
             "Success means online orders working and tested before launch. Payment by UPI.")
@@ -149,7 +177,8 @@ s, d = post("/analyse", {"request": None})
 check("null request -> 422 (no crash)", s == 422, f"HTTP {s}")
 s, d = post("/followup", {"original_request": "   ", "answers": "Budget Rs 40000"})
 check("empty original in followup -> 400", s == 400, f"HTTP {s}")
-# --- Run 2: relative deadlines, budget ranges, wider keywords ---
+# --- relative deadlines, budget ranges, wider keywords ---
+print("== relative deadlines, budget ranges, wider keywords ==")
 def missing_keys(d):
     return {m["key"] for m in d.get("missing", [])}
 
@@ -192,7 +221,8 @@ try:
             home += r.read().decode("utf-8", "replace")
 except Exception:
     hs, home = 0, ""
-# --- Run 3: project types, settled project gaps, contact entities, hygiene ---
+# --- project types, settled project gaps, contact entities, hygiene ---
+print("== project types, settled project gaps, contact entities, hygiene ==")
 s, d = post("/analyse", {"request": "Hello! We run a restaurant with 24 tables. QR menu for customers, menu updated daily by staff, table booking on WhatsApp. Budget Rs 35000, in 3 weeks. hello@example.com, 98765 43210."})
 check("restaurant type + menu/table gaps settled + greeting not a requirement",
       s == 200 and d.get("project_type") == "restaurant"
@@ -235,7 +265,8 @@ except Exception:
     ms, manifest = 0, ""
 check("PWA manifest serves", ms == 200 and "BriefReady" in manifest, f"HTTP {ms}")
 
-# --- Run 4: events/legal packs, readiness breakdown, Q/A follow-up ---
+# --- events/legal packs, readiness breakdown, Q/A follow-up ---
+print("== events/legal packs, readiness breakdown, Q/A follow-up ==")
 s, d = post("/analyse", {"request": "We are wedding planners. Couples should see our decor packages and enquire for their date. Make it premium, jaldi chahiye."})
 check("events type + guest/venue gaps asked when unanswered",
       s == 200 and d.get("project_type") == "events"
@@ -271,14 +302,15 @@ s, d = post("/followup", {"original_request": "I have a small bakery. I want peo
 check("per-question Q/A answers resolve budget + deadline",
       s == 200 and {"budget", "deadline"} <= set(d.get("resolved_gaps", [])),
       f'HTTP {s} {d.get("resolved_gaps")}')
-check("homepage serves run-4 features",
+check("homepage serves: events/legal packs",
       hs == 200 and all(x in home for x in ("Answer each question", "Why this score?",
                                             "Rename", "already have a brief",
                                             "Wedding event planner", "Law firm website",
                                             "Clear answer boxes", "Open existing brief")),
       f"HTTP {hs}")
 
-# --- Run 5: fitness/salon packs, request_stats, risk_flags ---
+# --- fitness/salon packs, request_stats, risk_flags ---
+print("== fitness/salon packs, request_stats, risk_flags ==")
 s, d = post("/analyse", {"request": "We run a gym. Members should book classes online, make it modern and fast, jaldi chahiye."})
 check("fitness type + plan/schedule gaps asked when unanswered",
       s == 200 and d.get("project_type") == "fitness"
@@ -314,7 +346,7 @@ s, d = post("/analyse", {"request": "Need a website."})
 check("risk_flags: very short request flagged",
       s == 200 and "very_short_request" in d.get("risk_flags", []),
       str(d.get("risk_flags")))
-check("homepage serves run-5 features",
+check("homepage serves: fitness/salon packs",
       hs == 200 and all(x in home for x in ("How it works", "Try a sample now",
                                             "Sort briefs", "Filter briefs",
                                             "Watch out", "Request size",
@@ -322,7 +354,8 @@ check("homepage serves run-5 features",
                                             "Best readiness", "Languages analysed")),
       f"HTTP {hs}")
 
-# --- Run 6: travel/manufacturing packs, quote_readiness, image/title/split ---
+# --- travel/manufacturing packs, quote_readiness, image/title/split ---
+print("== travel/manufacturing packs, quote_readiness, image/title/split ==")
 s, d = post("/analyse", {"request": "We run a travel agency. Customers should see our tour packages and enquire for their dates, premium and attractive, jaldi chahiye."})
 check("travel type + itinerary/booking gaps asked when unanswered",
       s == 200 and d.get("project_type") == "travel"
@@ -361,14 +394,15 @@ q = d.get("quote_readiness", {})
 check("quote_readiness improves after follow-up answers",
       s == 200 and q.get("blockers") == [] and d.get("readiness_after", 0) > d.get("readiness_before", 0),
       f'{q} {d.get("readiness_before")}->{d.get("readiness_after")}')
-check("homepage serves run-6 features",
+check("homepage serves: travel/manufacturing packs",
       hs == 200 and all(x in home for x in ("Quote check", "Safe to quote",
                                             "Image card", "Split pasted replies into answer boxes",
                                             "Travel agency tours", "Manufacturing unit",
                                             "requestIdleCallback", "कोट जाँच", "कोट तपासणी")),
       f"HTTP {hs}")
 
-# --- Run 7: logistics/agriculture packs, effort_estimate, proposal, SW ---
+# --- logistics/agriculture packs, effort_estimate, proposal, SW ---
+print("== logistics/agriculture packs, effort_estimate, proposal, SW ==")
 s, d = post("/analyse", {"request": "We run a logistics company with trucks across Maharashtra. Customers should book transport and track their shipment, jaldi chahiye, premium look."})
 check("logistics type + fleet/tracking gaps asked when unanswered",
       s == 200 and d.get("project_type") == "logistics"
@@ -409,7 +443,7 @@ except Exception:
     sws, sw = 0, ""
 check("offline service worker serves, API never cached",
       sws == 200 and "briefready-shell" in sw and "/analyse" in sw, f"HTTP {sws}")
-check("homepage serves run-7 features",
+check("homepage serves: logistics/agriculture packs",
       hs == 200 and all(x in home for x in ("Effort worksheet", "Proposal",
                                             "Logistics fleet tracking",
                                             "Farm produce collection",
@@ -419,13 +453,14 @@ check("homepage serves run-7 features",
                                             "मेहनत अनुमान", "कामाचा अंदाज")),
       f"HTTP {hs}")
 
-# --- Run 8: version history, cost range, sample tags, shortcuts, print ---
-check("homepage serves run-8 version history",
+# --- version history, cost range, sample tags, shortcuts, print ---
+print("== version history, cost range, sample tags, shortcuts, print ==")
+check("homepage serves: version history",
       hs == 200 and all(x in home for x in ("Version history", "versions",
                                             "follow-up", "latest",
                                             "संस्करण इतिहास", "आवृत्ती इतिहास")),
       f"HTTP {hs}")
-check("homepage serves run-8 cost-range worksheet",
+check("homepage serves: cost-range worksheet",
       hs == 200 and all(x in home for x in ("Cost range", "Your day rate",
                                             "Indicative only", "not a quote",
                                             "br_day_rate", "लागत अनुमान",
@@ -438,23 +473,24 @@ check("cost-range inputs: numeric effort days + contingency present",
       and isinstance(e.get("high_days"), (int, float))
       and e.get("high_days", 0) >= e.get("low_days", 0) > 0
       and isinstance(e.get("contingency_percent"), (int, float)), str(e))
-check("homepage serves run-8 sample tags + tag filter",
+check("homepage serves: sample tags + tag filter",
       hs == 200 and all(x in home for x in ("SAMPLE_TAGS", "Filter samples by tag",
                                             "Vague", "Detailed", "Multilingual",
                                             "Has budget", "Has deadline",
                                             "Template")),
       f"HTTP {hs}")
-check("homepage serves run-8 proposal/share shortcuts",
+check("homepage serves: proposal/share shortcuts",
       hs == 200 and all(x in home for x in ("Download proposal (needs a brief)",
                                             "Copy share link (needs a brief)",
                                             "Alt+P", "Alt+L")),
       f"HTTP {hs}")
-check("homepage serves run-8 print polish",
+check("homepage serves: print polish",
       hs == 200 and all(x in home for x in ("@page", "break-after:avoid",
                                             "orphans:3", "widows:3")),
       f"HTTP {hs}")
 
-# --- Run 9: NGO/construction packs, HI/MR questions, version diff, print ---
+# --- NGO/construction packs, HI/MR questions, version diff, print ---
+print("== NGO/construction packs, HI/MR questions, version diff, print ==")
 s, d = post("/analyse", {"request": "We run an NGO for street children. Donors should donate online and volunteers should sign up for weekend teaching. Make it premium and attractive, jaldi chahiye."})
 check("ngo type + volunteer gap asked, donation settled by donate-online",
       s == 200 and d.get("project_type") == "ngo"
@@ -485,7 +521,7 @@ check("client questions available in Hindi + Marathi, parallel to English",
       and any("बजट" in q for q in qi.get("hi", []))
       and any("बजेट" in q for q in qi.get("mr", [])),
       str(qi)[:300])
-check("homepage serves run-9 features",
+check("homepage serves: NGO/construction packs",
       hs == 200 and all(x in home for x in ("NGO donations and volunteers",
                                             "Interior renovation studio",
                                             "client_questions_i18n", "What changed",
@@ -494,7 +530,8 @@ check("homepage serves run-9 features",
                                             "hi-IN", "mr-IN")),
       f"HTTP {hs}")
 
-# --- Run 10: HI/MR summary+next steps, sparkline, per-brief rate, .ics ---
+# --- HI/MR summary+next steps, sparkline, per-brief rate, .ics ---
+print("== HI/MR summary+next steps, sparkline, per-brief rate, .ics ==")
 s, d = post("/analyse", {"request": "Need a modern website ASAP, premium and attractive."})
 si, ni = d.get("summary_i18n", {}), d.get("next_steps_i18n", {})
 check("summary + next steps available in Hindi + Marathi",
@@ -510,7 +547,7 @@ check("complete request next step says brief is ready (EN + HI + MR)",
       and any("तैयार है" in x for x in d.get("next_steps_i18n", {}).get("hi", []))
       and any("तयार आहे" in x for x in d.get("next_steps_i18n", {}).get("mr", [])),
       f'{d.get("next_steps")} {d.get("next_steps_i18n")}'[:300])
-check("homepage serves run-10 features",
+check("homepage serves: HI/MR summary+next steps",
       hs == 200 and all(x in home for x in ("summary_i18n", "next_steps_i18n",
                                             "Follow-up reminder", ".ics",
                                             "Rate for this brief only",
@@ -519,7 +556,8 @@ check("homepage serves run-10 features",
                                             "BEGIN:VCALENDAR", "rateOverride")),
       f"HTTP {hs}")
 
-# --- Run 11: photography/automotive, health badge, questions link, presets ---
+# --- photography/automotive, health badge, questions link, presets ---
+print("== photography/automotive, health badge, questions link, presets ==")
 s, d = post("/analyse", {"request": "We are a wedding photography studio. Couples should see our packages and enquire for their date. Make it premium and attractive, jaldi chahiye."})
 check("photography type + album gap asked, packages settled",
       s == 200 and d.get("project_type") == "photography"
@@ -548,7 +586,7 @@ check("new pack questions available in Hindi + Marathi",
       and any("पॅकेज" in q for q in qi.get("mr", []))
       and "फ़ोटोग्राफ़ी" in d.get("summary_i18n", {}).get("hi", ""),
       f'{qi} {d.get("summary_i18n")}'[:300])
-check("homepage serves run-11 features",
+check("homepage serves: photography/automotive",
       hs == 200 and all(x in home for x in ("Wedding photography studio",
                                             "Car service garage",
                                             "Copy questions-only link",
@@ -560,7 +598,8 @@ check("homepage serves run-11 features",
                                             "Questions for the client")),
       f"HTTP {hs}")
 
-# --- Run 12: pet-care/tuition packs, reminder date choice, questions card ---
+# --- pet-care/tuition packs, reminder date choice, questions card ---
+print("== pet-care/tuition packs, reminder date choice, questions card ==")
 s, d = post("/analyse", {"request": "We run a pet grooming and boarding studio. Owners should book grooming slots for their dogs and see prices first. Make it premium and attractive, jaldi chahiye."})
 check("pet_care type + services/capacity gaps asked",
       s == 200 and d.get("project_type") == "pet_care"
@@ -588,7 +627,7 @@ check("pet/tuition questions available in Hindi + Marathi",
       and any("पाळीव" in q for q in qi.get("mr", []))
       and "पालतू देखभाल" in d.get("summary_i18n", {}).get("hi", ""),
       f'{qi} {d.get("summary_i18n")}'[:300])
-check("homepage serves run-12 features",
+check("homepage serves: pet-care/tuition packs",
       hs == 200 and all(x in home for x in ("Pet grooming and boarding",
                                             "Maths tuition classes",
                                             "Questions card", "print-questions",
@@ -597,7 +636,8 @@ check("homepage serves run-12 features",
                                             "Questions & follow-up")),
       f"HTTP {hs}")
 
-# --- Run 13: cleaning/tailoring packs, duplicate merge ---
+# --- cleaning/tailoring packs, duplicate merge ---
+print("== cleaning/tailoring packs, duplicate merge ==")
 s, d = post("/analyse", {"request": "We run a home cleaning service. Customers should book deep cleaning for their flats and see prices first. Make it premium and attractive, jaldi chahiye."})
 check("cleaning type + scope/area gaps asked",
       s == 200 and d.get("project_type") == "cleaning"
@@ -625,7 +665,7 @@ check("cleaning/tailoring questions available in Hindi + Marathi",
       and any("स्वच्छता" in q for q in qi.get("mr", []))
       and "सफ़ाई सेवा" in d.get("summary_i18n", {}).get("hi", ""),
       f'{qi} {d.get("summary_i18n")}'[:300])
-check("homepage serves run-13 features",
+check("homepage serves: cleaning/tailoring packs",
       hs == 200 and all(x in home for x in ("Home cleaning service",
                                             "Tailoring boutique",
                                             "Merge duplicates",
@@ -635,7 +675,8 @@ check("homepage serves run-13 features",
       f"HTTP {hs}")
 
 
-# --- Run 14: home-services / printing packs + bulk select ---
+# --- home-services / printing packs + bulk select ---
+print("== home-services / printing packs + bulk select ==")
 s, d = post("/analyse", {"request": "We run a plumbing and electrician home services team. Customers should book a visit and see charges before calling. Need something simple and fast, jaldi chahiye."})
 check("home_services type + trade/visit gaps asked",
       s == 200 and d.get("project_type") == "home_services"
@@ -663,7 +704,7 @@ check("home_services/printing questions available in Hindi + Marathi",
       and any("प्लंबिंग" in q for q in qi.get("mr", []))
       and "घरगुती सेवा" in d.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {d.get("summary_i18n")}'[:300])
-check("homepage serves run-14 features",
+check("homepage serves: home-services / printing packs + bulk select",
       hs == 200 and all(x in home for x in ("Plumber and electrician service",
                                             "Printing press orders",
                                             "Export selected", "Delete selected",
@@ -672,7 +713,8 @@ check("homepage serves run-14 features",
                                             "निवडलेले हटवा")),
       f"HTTP {hs}")
 
-# --- Run 15: jewellery / furniture packs + bulk pin/unpin ---
+# --- jewellery / furniture packs + bulk pin/unpin ---
+print("== jewellery / furniture packs + bulk pin/unpin ==")
 s, d = post("/analyse", {"request": "We run a jewellery shop. Customers should see our gold and diamond designs and enquire for bridal sets. Make it premium and attractive, jaldi chahiye."})
 check("jewellery type + collection/trust gaps asked",
       s == 200 and d.get("project_type") == "jewellery"
@@ -700,7 +742,7 @@ check("jewellery/furniture questions available in Hindi + Marathi",
       and any("दागिने" in q for q in qi.get("mr", []))
       and "दागिने" in d.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {d.get("summary_i18n")}'[:300])
-check("homepage serves run-15 features",
+check("homepage serves: jewellery / furniture packs + bulk pin/unpin",
       hs == 200 and all(x in home for x in ("Jewellery shop collections",
                                             "Furniture store catalogue",
                                             "Pin selected", "Unpin selected",
@@ -709,7 +751,8 @@ check("homepage serves run-15 features",
                                             "निवडलेले पिन करा")),
       f"HTTP {hs}")
 
-# --- Run 16: grocery / pharmacy packs + bulk archive + presets ---
+# --- grocery / pharmacy packs + bulk archive + presets ---
+print("== grocery / pharmacy packs + bulk archive + presets ==")
 s, d = post("/analyse", {"request": "We run a kirana grocery store. Customers should order daily essentials online and get home delivery nearby. Make it simple and premium, jaldi chahiye."})
 check("grocery type + catalogue/payments gaps asked",
       s == 200 and d.get("project_type") == "grocery"
@@ -743,7 +786,7 @@ check("grocery/pharmacy questions + summary labels in Hindi + Marathi",
       and any("फार्मसी" in q for q in qi2.get("mr", []))
       and "फार्मसी" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-16 features",
+check("homepage serves: grocery / pharmacy packs + bulk archive + presets",
       hs == 200 and all(x in home for x in ("Kirana grocery store orders",
                                             "Pharmacy medical store delivery",
                                             "Archive selected",
@@ -754,7 +797,8 @@ check("homepage serves run-16 features",
                                             "Grocery / kirana", "💊 Pharmacy")),
       f"HTTP {hs}")
 
-# --- Run 17: optical / florist packs + presets + archive counts ---
+# --- optical / florist packs + presets + archive counts ---
+print("== optical / florist packs + presets + archive counts ==")
 s, d = post("/analyse", {"request": "We run an optical eyewear store. Customers should browse frames and sunglasses and book an eye test. Make it premium and attractive, jaldi chahiye."})
 check("optical type + frame/eye-test gaps asked",
       s == 200 and d.get("project_type") == "optical"
@@ -788,7 +832,7 @@ check("optical/florist questions + summary labels in Hindi + Marathi",
       and any("फुलांच्या" in q for q in qi2.get("mr", []))
       and "फुलांचे" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-17 features",
+check("homepage serves: optical / florist packs + presets + archive counts",
       hs == 200 and all(x in home for x in ("Optical eyewear store",
                                             "Florist flower delivery",
                                             "Archive selected", "Include archived in search",
@@ -799,7 +843,8 @@ check("homepage serves run-17 features",
                                             "refill reminders on WhatsApp")),
       f"HTTP {hs}")
 
-# --- Run 18: mobile_repair / laundry packs + presets + archived search ---
+# --- mobile_repair / laundry packs + presets + archived search ---
+print("== mobile_repair / laundry packs + presets + archived search ==")
 s, d = post("/analyse", {"request": "We run a mobile repair service. Customers should book phone repair and screen replacement and see charges before visiting. Make it premium and fast, jaldi chahiye."})
 check("mobile_repair type + services/warranty gaps asked",
       s == 200 and d.get("project_type") == "mobile_repair"
@@ -833,7 +878,7 @@ check("mobile_repair/laundry questions + summary labels in Hindi + Marathi",
       and any("लॉन्ड्रीत" in q for q in qi2.get("mr", []))
       and "लॉन्ड्री" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-18 features",
+check("homepage serves: mobile_repair / laundry packs + presets + archived search",
       hs == 200 and all(x in home for x in ("Mobile repair service",
                                             "Laundry dry cleaning",
                                             "includeArchived",
@@ -846,7 +891,8 @@ check("homepage serves run-18 features",
                                             "freshness guarantee, message card included")),
       f"HTTP {hs}")
 
-# --- Run 19: coaching_institute / bakery_cafe packs + presets ---
+# --- coaching_institute / bakery_cafe packs + presets ---
+print("== coaching_institute / bakery_cafe packs + presets ==")
 s, d = post("/analyse", {"request": "We run a coaching institute for JEE and NEET. Students and parents should see our courses, batches and fees and enquire for admission. Make it premium, jaldi chahiye."})
 check("coaching_institute type + courses/fees gaps asked",
       s == 200 and d.get("project_type") == "coaching_institute"
@@ -880,7 +926,7 @@ check("coaching_institute/bakery_cafe questions + summary labels in Hindi + Mara
       and any("बेकरी/कॅफेच्या" in q for q in qi2.get("mr", []))
       and "बेकरी/कॅफे" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-19 features",
+check("homepage serves: coaching_institute / bakery_cafe packs + presets",
       hs == 200 and all(x in home for x in ("Coaching institute admissions",
                                             "Cafe bakery menu orders",
                                             "🏫 Coaching institute",
@@ -889,7 +935,8 @@ check("homepage serves run-19 features",
                                             "turnaround time 24 hours")),
       f"HTTP {hs}")
 
-# --- Run 20: catering / daycare_preschool packs + presets ---
+# --- catering / daycare_preschool packs + presets ---
+print("== catering / daycare_preschool packs + presets ==")
 s, d = post("/analyse", {"request": "We run a catering service for weddings and corporate events. Customers should see our menus and enquire for their date. Make it premium, jaldi chahiye."})
 check("catering type + scope/tasting gaps asked",
       s == 200 and d.get("project_type") == "catering"
@@ -923,7 +970,7 @@ check("catering/daycare questions + summary labels in Hindi + Marathi",
       and any("डे-केअर/प्रीस्कूल" in q for q in qi2.get("mr", []))
       and "डे-केअर/प्रीस्कूल" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-20 features",
+check("homepage serves: catering / daycare_preschool packs + presets",
       hs == 200 and all(x in home for x in ("Catering service",
                                             "Daycare and preschool",
                                             "🍽️ Catering",
@@ -932,7 +979,8 @@ check("homepage serves run-20 features",
                                             "daily specials updated on WhatsApp")),
       f"HTTP {hs}")
 
-# --- Run 21: hotel_homestay / driving_school packs + presets ---
+# --- hotel_homestay / driving_school packs + presets ---
+print("== hotel_homestay / driving_school packs + presets ==")
 s, d = post("/analyse", {"request": "We run a hotel and homestay near Lonavala. Guests should see our rooms and enquire for their dates. Make it premium, jaldi chahiye."})
 check("hotel_homestay type + rooms/policies gaps asked",
       s == 200 and d.get("project_type") == "hotel_homestay"
@@ -966,7 +1014,7 @@ check("hotel/driving questions + summary labels in Hindi + Marathi",
       and any("ड्रायव्हिंग स्कूल" in q for q in qi2.get("mr", []))
       and "ड्रायव्हिंग स्कूल" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-21 features",
+check("homepage serves: hotel_homestay / driving_school packs + presets",
       hs == 200 and all(x in home for x in ("Hotel and homestay rooms",
                                             "Driving school courses",
                                             "🏨 Hotel / homestay",
@@ -975,7 +1023,8 @@ check("homepage serves run-21 features",
                                             "authorised pickup by parents only")),
       f"HTTP {hs}")
 
-# --- Run 22: rental_service / packers_movers packs + presets ---
+# --- rental_service / packers_movers packs + presets ---
+print("== rental_service / packers_movers packs + presets ==")
 s, d = post("/analyse", {"request": "We run a car rental service with self drive cars in Pune. Customers should see our cars and book for their trip. Make it premium, jaldi chahiye."})
 check("rental_service type + fleet/deposit gaps asked",
       s == 200 and d.get("project_type") == "rental_service"
@@ -1009,7 +1058,7 @@ check("rental/packers questions + summary labels in Hindi + Marathi",
       and any("पॅकर्स अँड मूव्हर्स" in q for q in qi2.get("mr", []))
       and "पॅकर्स अँड मूव्हर्स" in d2.get("summary_i18n", {}).get("mr", ""),
       f'{qi} {qi2}'[:300])
-check("homepage serves run-22 features",
+check("homepage serves: rental_service / packers_movers packs + presets",
       hs == 200 and all(x in home for x in ("Car rental service",
                                             "Packers and movers",
                                             "🚙 Rental service",
@@ -1018,7 +1067,8 @@ check("homepage serves run-22 features",
                                             "pickup points in Baner and Hinjewadi")),
       f"HTTP {hs}")
 
-check("homepage serves dashboard + new features",
+print("== dashboard + cost estimation ==")
+check("homepage serves dashboard features",
       hs == 200 and all(x in home for x in ("BriefReady", "My briefs", "Follow-up round",
                                             "Copy share link", "Markdown", "Keyboard shortcuts",
                                             "Start from a template", "Draft auto-saved",
@@ -1041,30 +1091,32 @@ check("cost estimate logic present (base ranges + budget parse)",
                                             "What drives this", "Client budget")),
       f"HTTP {hs}")
 
-# --- Result language follows request language (Hindi/Marathi) ---
-import re as _re
-_dev = lambda t: bool(_re.search(r"[\u0900-\u097F]", t or ""))
+# --- Result language follows request language ---
+print("== result language: Hindi/Marathi ==")
+def has_devanagari(text):
+    """True if the text contains Devanagari script (Hindi/Marathi)."""
+    return bool(re.search(r"[\u0900-\u097F]", text or ""))
 s, d = post("/analyse", {"request": "ग्राहकों को रोज़ाना टिफिन ऑर्डर करने की सुविधा चाहिए। ऑर्डर की डिलीवरी को ट्रैक करने की क्षमता चाहिए। ऐप को जल्दी बनाना है। बजट 30,000 रुपये है।"})
 check("Hindi result: language hi + missing/questions/summary/next-steps in Hindi",
       s == 200 and d.get("language") == "hi"
-      and d.get("missing") and all(_dev(m.get("question_i18n", {}).get("hi")) for m in d["missing"])
-      and all(_dev(q) for q in d.get("client_questions_i18n", {}).get("hi", []))
-      and _dev(d.get("summary_i18n", {}).get("hi"))
-      and all(_dev(x) for x in d.get("next_steps_i18n", {}).get("hi", [])),
+      and d.get("missing") and all(has_devanagari(m.get("question_i18n", {}).get("hi")) for m in d["missing"])
+      and all(has_devanagari(q) for q in d.get("client_questions_i18n", {}).get("hi", []))
+      and has_devanagari(d.get("summary_i18n", {}).get("hi"))
+      and all(has_devanagari(x) for x in d.get("next_steps_i18n", {}).get("hi", [])),
       f'{d.get("language")} {d.get("missing")}'[:300])
 s, d = post("/analyse", {"request": "आमच्या कोचिंग क्लासेससाठी विद्यार्थ्यांची फी आणि हजेरी ट्रॅक करायची आहे. पालकांना SMS ने माहिती मिळावी. बजेट 25,000 रुपये आहे. वर्ग पुढच्या महिन्यात सुरू होतील."})
 check("Marathi result: language mr + missing/questions/summary/next-steps in Marathi",
       s == 200 and d.get("language") == "mr"
-      and d.get("missing") and all(_dev(m.get("question_i18n", {}).get("mr")) for m in d["missing"])
-      and all(_dev(q) for q in d.get("client_questions_i18n", {}).get("mr", []))
-      and _dev(d.get("summary_i18n", {}).get("mr"))
-      and all(_dev(x) for x in d.get("next_steps_i18n", {}).get("mr", [])),
+      and d.get("missing") and all(has_devanagari(m.get("question_i18n", {}).get("mr")) for m in d["missing"])
+      and all(has_devanagari(q) for q in d.get("client_questions_i18n", {}).get("mr", []))
+      and has_devanagari(d.get("summary_i18n", {}).get("mr"))
+      and all(has_devanagari(x) for x in d.get("next_steps_i18n", {}).get("mr", [])),
       f'{d.get("language")} {d.get("missing")}'[:300])
 s, d = post("/followup", {"original_request": "ग्राहकों को रोज़ाना टिफिन ऑर्डर करने की सुविधा चाहिए। बजट 30,000 रुपये है।",
                           "answers": "Deadline is 20 January 2027. We will provide all content and photos. Online payment by UPI."})
 check("Hindi follow-up keeps language hi + Hindi missing questions",
       s == 200 and d.get("language") == "hi"
-      and all(_dev(m.get("question_i18n", {}).get("hi")) for m in d.get("missing", [])),
+      and all(has_devanagari(m.get("question_i18n", {}).get("hi")) for m in d.get("missing", [])),
       f'{d.get("language")}'[:200])
 check("homepage serves result-language UI (RSTR hi/mr + auto-follow note)",
       hs == 200 and all(x in home for x in ("RSTR", "बाकी निर्णय", "रोकने वाला",
