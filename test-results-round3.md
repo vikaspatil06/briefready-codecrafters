@@ -1,10 +1,10 @@
-# BriefReady Round 3 — Local Test Results (updated 13 Dec 2026, 19:21 IST run)
+# BriefReady Round 3 — Local Test Results (updated 14 Dec 2026, final run)
 
 Engine v3, rule-engine path (no LLM_API_KEY set locally — the AI path is
 verified separately on the live Render service, where the Groq key is set).
 Test script: `test-round3.py` (run with the local server on :8000).
 
-## Result: 236 passed, 0 failed (81 original + 13 run 1 + 11 run 2 + 10 run 3 + 8 run 4 + 9 run 5 + 9 run 6 + 8 run 7 + 6 run 8 + 6 run 9 + 3 run 10 + 6 run 11 + 6 run 12 + 6 run 13 + 6 run 14 + 6 run 15 + 6 run 16 + 6 run 17 + 6 run 18 + 6 run 19 + 6 run 20 + 6 run 21 + 6 run 22)
+## Result: 242 passed, 0 failed (236 at 13 Dec close + 2 cost-estimation card + 4 result-language checks on 14 Dec)
 
 | Suite | Checks | Result |
 |---|---|---|
@@ -36,7 +36,7 @@ Test script: `test-round3.py` (run with the local server on :8000).
 - AI path (Groq gpt-oss-120b) was verified live in Round 2 and is unchanged
   in v3 except for the multilingual prompt additions and one retry on
   transient failures; it must be re-verified on Render after deploy.
-- Not yet done: live deploy + verification, final PDF, submission form.
+- Final day (14 Dec): mobile-ready layout, styled arrow cursor, readable modal, combined Questions & follow-up, automatic controllable cost estimation card, result follows request language (full Hindi/Marathi briefs), judge-simple README. Deployed and verified live on Render (health OK, Hindi analysis in Hindi).
 
 | Fitness/salon packs, request stats, risk flags (13 Dec 02:21) | 9 | PASS — fitness/salon types detected (salon wins over generic booking) with plan/schedule and service/stylist gaps asked only when unanswered; request_stats counts words/clauses/vague terms; risk_flags catch urgent-without-date + no budget + many vague terms, stay empty on a complete request, flag very short requests; homepage serves tour/sort/filter/watch-out markers |
 | Travel/manufacturing packs + quote readiness (13 Dec 03:21) | 9 | PASS — travel (itinerary/booking) and manufacturing (capacity/quality) gaps asked only when unanswered; quote_readiness blocks quoting on vague requests with named blockers, clears on complete requests and after follow-up answers, counts scope/open questions; homepage serves quote-check/image-card/split-replies/localised markers |

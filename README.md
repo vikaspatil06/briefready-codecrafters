@@ -47,8 +47,8 @@ missing decisions before work begins.
    understood in their own language; summary, next steps and client questions
    are also generated in Hindi and Marathi, and the whole result follows the
    request language automatically — Hindi request, Hindi brief; Marathi
-   request, Marathi brief (toggle still overrides manually). *(Verified live: a Hindi request is
-   detected and analysed in Hindi.)*
+   request, Marathi brief (toggle still overrides manually).
+   *(Verified live: a Hindi request is detected and analysed in Hindi.)*
 2. **Shareable brief export** — one click copies a link that opens the exact
    brief, no account needed, plus clean PDF/print and other exports.
 3. **Follow-up round** — client answers are merged into the brief: answered
