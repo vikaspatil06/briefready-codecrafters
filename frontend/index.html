@@ -15,17 +15,18 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='.55' stop-color='%237c3aed'/%3E%3Cstop offset='1' stop-color='%23ec4899'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='15' fill='url(%23g)'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='34' font-weight='800' fill='white' text-anchor='middle'%3EB%3C/text%3E%3C/svg%3E">
-<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script defer crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script defer crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="grain" aria-hidden="true"></div>
 <div class="orb o1" aria-hidden="true"></div><div class="orb o2" aria-hidden="true"></div><div class="orb o3" aria-hidden="true"></div>
-<div id="cursorRing" aria-hidden="true"></div>
-<div id="cursorDot" aria-hidden="true"></div>
+<div id="cursorArrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" focusable="false"><defs><linearGradient id="cursorGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset=".55" stop-color="#7c3aed"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><path d="M5 2.8 19.6 11.6l-6.4 1.9 3.3 6.3-2.9 1.5-3.3-6.2-4.5 3.9z" fill="url(#cursorGrad)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
 <a class="skip" href="#main">Skip to main content</a>
 <div id="root"></div>
 <script>
@@ -33,68 +34,99 @@ if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostn
   window.addEventListener("load",function(){ navigator.serviceWorker.register("sw.js").catch(function(){}); });
 }
 </script>
-<script src="data.js"></script>
-<script type="text/babel" src="app.js"></script>
+<script defer src="data.js"></script>
+<script defer src="app.js"></script>
 <script>
-/* BriefReady FX layer — simple dot+ring cursor (dot tracks 1:1, ring eases
-   via transform only), 3D tilt, magnetic buttons, spotlight.
-   Pure decoration: pointer-events none, touch + reduced-motion safe. */
+/* BriefReady FX layer — styled arrow cursor (brand-gradient SVG arrow, tip is
+   the exact hotspot, tracks 1:1 via transform only; hover scales/tilts with
+   accent glow, press shrinks, fades out when the pointer leaves), 3D tilt,
+   magnetic buttons, spotlight. Pure decoration: pointer-events none,
+   touch + reduced-motion safe. */
 function startFx(){
   var fine = window.matchMedia("(hover:hover) and (pointer:fine)").matches;
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if(!fine || reduced) return;
   document.body.classList.add("has-cursor");
 
-  var dot=document.getElementById("cursorDot"),
-      ring=document.getElementById("cursorRing");
-  var mx=innerWidth/2, my=innerHeight/2;   // pointer (dot: exact, no smoothing)
-  var rx=mx, ry=my, rs=1, ts=1;            // ring position/scale + target scale
-  var raf=0;
+  var arrow=document.getElementById("cursorArrow");
+  var mx=innerWidth/2, my=innerHeight/2;   // pointer (arrow tip: exact, no smoothing)
+  var sc=1, tsc=1, rot=0, trot=0;          // eased scale/tilt + targets (position never eases)
+  var raf=0, hovering=false, pressing=false, live=false;
 
+  function place(){
+    /* tip offset: SVG tip sits at (5,2.8) of a 24-unit viewBox shown at 26px */
+    arrow.style.transform="translate3d("+mx+"px,"+my+"px,0) translate(-5.4px,-3px) rotate("+rot.toFixed(2)+"deg) scale("+sc.toFixed(3)+")";
+  }
   function frame(){
-    rx+=(mx-rx)*0.22; ry+=(my-ry)*0.22; rs+=(ts-rs)*0.22;
-    ring.style.transform="translate3d("+rx+"px,"+ry+"px,0) translate(-50%,-50%) scale("+rs.toFixed(3)+")";
-    if(Math.abs(mx-rx)>0.1||Math.abs(my-ry)>0.1||Math.abs(ts-rs)>0.005) raf=requestAnimationFrame(frame);
+    sc+=(tsc-sc)*0.25; rot+=(trot-rot)*0.25; place();
+    if(Math.abs(tsc-sc)>0.005||Math.abs(trot-rot)>0.05) raf=requestAnimationFrame(frame);
     else raf=0;
   }
   function wake(){ if(!raf) raf=requestAnimationFrame(frame); }
-
-  addEventListener("mousemove",function(e){
-    mx=e.clientX; my=e.clientY;
-    dot.style.transform="translate3d("+mx+"px,"+my+"px,0) translate(-50%,-50%)";
-    var t=e.target;
-    var textField=!!(t.closest&&t.closest("textarea,input[type=text],input[type=number],.search,[contenteditable]"));
-    document.body.classList.toggle("cursor-text",textField);
-    var interactive=!!(t.closest&&t.closest("button,a,select,label,.histitem,.check,input[type=checkbox]"));
-    ts=textField?1:(interactive?1.55:1);
+  function retarget(){
+    tsc=pressing?0.9:(hovering?1.14:1);
+    trot=hovering&&!pressing?-5:0;
     wake();
-    /* spotlight coordinates for glass cards */
-    var card=t.closest&&t.closest(".card,.panel,.stat");
+  }
+
+  /* Spotlight/tilt/magnetic run at most once per frame, with element rects
+     cached per hover target (no layout reads per mousemove). The arrow
+     itself updates immediately above — zero lag where it matters. */
+  var fxTarget=null, fxRaf=0, rectCache=new WeakMap();
+  function rectOf(el){
+    var r=rectCache.get(el);
+    if(!r){ r=el.getBoundingClientRect(); rectCache.set(el,r); }
+    return r;
+  }
+  addEventListener("scroll",function(){ rectCache=new WeakMap(); },{passive:true});
+  addEventListener("resize",function(){ rectCache=new WeakMap(); },{passive:true});
+  function fxFrame(){
+    fxRaf=0;
+    var t=fxTarget; if(!t||!t.closest) return;
+    var card=t.closest(".card,.panel,.stat");
     if(card){
-      var r=card.getBoundingClientRect();
+      var r=rectOf(card);
       card.style.setProperty("--mx",((mx-r.left)/r.width*100)+"%");
       card.style.setProperty("--my",((my-r.top)/r.height*100)+"%");
     }
-    /* 3D tilt */
-    var tilt=t.closest&&t.closest(".card,.stat");
+    var tilt=t.closest(".card,.stat");
     if(tilt){
-      var tr=tilt.getBoundingClientRect();
+      var tr=rectOf(tilt);
       var px=(mx-tr.left)/tr.width-.5, py=(my-tr.top)/tr.height-.5;
       tilt.style.transform="perspective(950px) rotateX("+(-py*7).toFixed(2)+"deg) rotateY("+(px*9).toFixed(2)+"deg) translateY(-4px)";
     }
-    /* magnetic primary buttons */
-    var btn=t.closest&&t.closest("button:not(.ghost):not(.navbtn):not(.del):not(.x)");
+    var btn=t.closest("button:not(.ghost):not(.navbtn):not(.del):not(.x)");
     if(btn&&!btn.disabled){
-      var br=btn.getBoundingClientRect();
+      var br=rectOf(btn);
       var dx=mx-(br.left+br.width/2), dy=my-(br.top+br.height/2);
       btn.style.transform="translate("+(dx*0.14).toFixed(1)+"px,"+(dy*0.22).toFixed(1)+"px)";
     }
+  }
+
+  addEventListener("mousemove",function(e){
+    mx=e.clientX; my=e.clientY;
+    if(!live){ live=true; document.body.classList.add("cursor-live"); }
+    place();
+    var t=e.target;
+    var textField=!!(t.closest&&t.closest("textarea,input[type=text],input[type=number],.search,[contenteditable]"));
+    document.body.classList.toggle("cursor-text",textField);
+    hovering=!textField&&!!(t.closest&&t.closest("button,a,select,label,.histitem,.check,.card,.stat,input[type=checkbox]"));
+    document.body.classList.toggle("cursor-hover",hovering);
+    retarget();
+    fxTarget=t;
+    if(!fxRaf) fxRaf=requestAnimationFrame(fxFrame);
   },{passive:true});
 
-  addEventListener("mousedown",function(){ ts=0.85; wake(); });
-  addEventListener("mouseup",function(){ ts=1; wake(); });
-  document.addEventListener("mouseleave",function(){ dot.style.opacity=0; ring.style.opacity=0; });
-  document.addEventListener("mouseenter",function(){ dot.style.opacity=1; ring.style.opacity=1; });
+  /* pause decorative animation while the tab is hidden */
+  document.addEventListener("visibilitychange",function(){
+    document.body.classList.toggle("fx-paused",document.hidden);
+  });
+
+  addEventListener("mousedown",function(){ pressing=true; document.body.classList.add("cursor-down"); retarget(); });
+  addEventListener("mouseup",function(){ pressing=false; document.body.classList.remove("cursor-down"); retarget(); });
+  function hideCursor(){ live=false; pressing=false; document.body.classList.remove("cursor-live","cursor-down"); }
+  document.addEventListener("mouseleave",hideCursor);
+  addEventListener("blur",hideCursor);
 
   /* reset tilt / magnetic when leaving the element */
   document.addEventListener("mouseout",function(e){

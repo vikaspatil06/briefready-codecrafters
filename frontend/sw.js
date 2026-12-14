@@ -1,6 +1,6 @@
 /* BriefReady offline shell: cache the page + manifest so the app opens
    offline; API calls (POST /analyse, /followup) are never cached. */
-const CACHE = "briefready-shell-v3";
+const CACHE = "briefready-shell-v5";
 const SHELL = ["./", "./manifest.webmanifest", "./styles.css", "./data.js", "./app.js"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

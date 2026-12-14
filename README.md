@@ -29,7 +29,8 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-Then open http://localhost:8000 (React via CDN for the hackathon build).
+Then open http://localhost:8000 (React via CDN; the app JS is precompiled
+from `frontend/app.jsx` and minified — no in-browser Babel).
 
 ## API
 - `GET /health` → `{"status":"ok","engine":"v3","ai":true|false,"max_request_chars":8000}`
@@ -58,7 +59,8 @@ still works fully. Live demo: https://briefready-yv5k.onrender.com
   LLM extraction (structured
   JSON) with automatic rule-engine fallback; fixed gap checklist +
   project-type gaps; language detection; `/followup` merge logic.
-- `frontend/` — single-page dashboard (React via CDN, no build step):
+- `frontend/` — single-page dashboard (React via CDN; `app.js` is the
+  precompiled+minified build of `app.jsx`, so there is no runtime transpiler):
   `index.html` shell + `styles.css` + `data.js` (samples, templates,
   UI strings) + `app.js` (components), plus PWA `manifest.webmanifest`
   and offline `sw.js`. Sidebar
@@ -96,8 +98,8 @@ still works fully. Live demo: https://briefready-yv5k.onrender.com
   "दोन आठवड्यात") and budget ranges ("40-50k", "2 lakh") — vague words
   like "soon"/"ASAP" still never settle a gap. Accessible: skip link, focus-visible rings, aria labels/live toast. Premium design system: animated
   aurora gradient background, glassmorphism cards with mouse-tracked border
-  glow, 3D tilt on cards/stats, simple dot-and-ring cursor follower
-  hover ring, magnetic buttons, animated counters, gradient hero typography.
+  glow, 3D tilt on cards/stats, styled arrow cursor (brand-gradient SVG arrow,
+  hover scale/tilt + glow, press shrink), magnetic buttons, animated counters, gradient hero typography.
   All effects are decoration-only (pointer-events: none), disabled on touch
   devices and under `prefers-reduced-motion`, and hidden when printing.
 
