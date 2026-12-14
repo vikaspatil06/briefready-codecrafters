@@ -1030,5 +1030,16 @@ check("homepage serves dashboard + new features",
                                             "Search samples", "Restaurant QR menu")),
       f"HTTP {hs}")
 
+check("cost estimation card + controls served (EN/HI/MR, disclaimer, reset)",
+      hs == 200 and all(x in home for x in ("Estimated cost", "अनुमानित लागत",
+                                            "अंदाजे खर्च", "Estimate only — not a quote",
+                                            "Reset to auto", "costcard",
+                                            "br_cost_contingency", "br_cost_level")),
+      f"HTTP {hs}")
+check("cost estimate logic present (base ranges + budget parse)",
+      hs == 200 and all(x in home for x in ("bakery_cafe", "mobile_app",
+                                            "What drives this", "Client budget")),
+      f"HTTP {hs}")
+
 print(f"\nRESULT: {passed} passed, {failed} failed")
 raise SystemExit(1 if failed else 0)

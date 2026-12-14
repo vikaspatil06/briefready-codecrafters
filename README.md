@@ -61,7 +61,9 @@ missing decisions before work begins.
   re-asks something the request already answered
 - AI analysis with an automatic rule-based fallback, so it always works
 - Questions & follow-up in one section; follow-up stays hidden until needed
-- Effort and cost-range worksheets, quote-readiness check, watch-out flags
+- Automatic, user-controllable cost estimation card (₹ range, confidence,
+  day-rate / contingency / experience controls) plus effort and cost-range
+  worksheets, quote-readiness check, watch-out flags
 - Version history with readiness progression; My Briefs with search, pin,
   archive and bulk actions
 - Exports: share link, questions-only link, PDF, proposal, PNG card,

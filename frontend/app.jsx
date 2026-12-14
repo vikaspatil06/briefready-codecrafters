@@ -32,6 +32,82 @@ function Spark({versions}){
 }
 function loadHist(){ try{ const rows=JSON.parse(localStorage.getItem("br_hist_v3")||"[]"); if(!Array.isArray(rows)) return []; return rows.filter(h=>h&&typeof h.full==="string"&&h.result).map(h=>({...h,archived:!!h.archived,rateOverride:typeof h.rateOverride==="string"?h.rateOverride.slice(0,9):"",versions:Array.isArray(h.versions)?h.versions.filter(v=>v&&typeof v==="object").slice(-10):[]})); }catch(e){ return []; } }
 
+/* Automatic cost estimate (14 Dec): deterministic, explainable, frontend-only.
+   Base ranges are typical Indian freelance ranges per project type, calibrated
+   at ₹3,000/day for an experienced freelancer. Confirmed feature signals add
+   capped percentages, confirmed-requirement count scales complexity gently,
+   readiness drives range width + confidence, and the user's day rate /
+   contingency / experience level (card controls) scale the result live. */
+const COST_BASE = {
+  portfolio:[12000,25000], website:[15000,35000], photography:[15000,35000],
+  legal:[18000,40000], ngo:[15000,35000], education:[18000,40000],
+  tuition:[18000,40000], daycare_preschool:[18000,40000], driving_school:[18000,40000],
+  bakery_cafe:[20000,40000], restaurant:[25000,55000], salon:[20000,45000],
+  fitness:[25000,55000], travel:[25000,55000], coaching_institute:[25000,55000],
+  hotel_homestay:[25000,55000], catering:[20000,45000], events:[25000,55000],
+  florist:[20000,45000], tailoring:[18000,40000], optical:[25000,55000],
+  jewellery:[25000,55000], furniture:[25000,55000], real_estate:[35000,75000],
+  healthcare:[25000,50000], booking:[25000,50000], ecommerce:[40000,90000],
+  grocery:[30000,60000], pharmacy:[35000,75000], mobile_app:[80000,200000],
+  logistics:[35000,80000], manufacturing:[30000,70000], construction:[30000,70000],
+  automotive:[30000,65000], home_services:[25000,55000], cleaning:[25000,55000],
+  mobile_repair:[25000,55000], laundry:[30000,65000], printing:[25000,55000],
+  pet_care:[25000,55000], agriculture:[30000,70000], rental_service:[30000,65000],
+  packers_movers:[25000,55000]
+};
+const COST_FEATURES = [
+  ["payment", 12, /\b(pay|payment|upi|checkout|razorpay|stripe|card payment)\b|पेमेंट|भुगतान/],
+  ["booking", 12, /\b(book|booking|appointment|slot|reservation|schedule)\b|बुकिंग|अपॉइंटमेंट/],
+  ["login", 12, /\b(login|log in|sign up|signup|account|accounts|otp)\b/],
+  ["admin", 10, /\b(admin|dashboard|manage|upload|staff (can|will)|update (the )?(menu|prices|listings))\b/],
+  ["multilingual", 8, /\b(english|hindi|marathi|multilingual|two languages|both languages)\b|हिन्दी|मराठी/],
+  ["delivery", 8, /\b(delivery|deliver|pickup|track|tracking|shipment)\b|डिलीवरी/],
+  ["catalogue", 8, /\b(menu|catalogue|catalog|listings|products|items and prices|search|filter)\b/],
+  ["reminders", 6, /\b(sms|reminder|reminders|notification|notifications|whatsapp reminder)\b/],
+  ["whatsapp", 4, /\bwhatsapp\b/],
+  ["privacy", 8, /\b(private|privacy|confidential|records|prescription|secure)\b/],
+  ["integration", 12, /\b(api|integration|integrate|third[- ]party|google maps|payment gateway)\b/]
+];
+const COST_FACTOR_LABEL = {
+  en:{base:"project type base",payment:"online payment",booking:"booking / slots",login:"login / accounts",admin:"admin / self-managed content",multilingual:"multiple languages",delivery:"delivery / tracking",catalogue:"catalogue / search",reminders:"SMS / reminders",whatsapp:"WhatsApp ordering",privacy:"privacy / records",integration:"integrations",complexity:"confirmed scope size",gaps:"open decisions widen the range"},
+  hi:{base:"प्रोजेक्ट प्रकार आधार",payment:"ऑनलाइन पेमेंट",booking:"बुकिंग / स्लॉट",login:"लॉगिन / खाते",admin:"एडमिन / स्वयं प्रबंधन",multilingual:"कई भाषाएँ",delivery:"डिलीवरी / ट्रैकिंग",catalogue:"कैटलॉग / खोज",reminders:"SMS / रिमाइंडर",whatsapp:"WhatsApp ऑर्डर",privacy:"गोपनीयता / रिकॉर्ड",integration:"इंटीग्रेशन",complexity:"तय दायरे का आकार",gaps:"खुले निर्णय सीमा बढ़ाते हैं"},
+  mr:{base:"प्रोजेक्ट प्रकार आधार",payment:"ऑनलाइन पेमेंट",booking:"बुकिंग / स्लॉट",login:"लॉगिन / खाती",admin:"एडमिन / स्वतः व्यवस्थापन",multilingual:"अनेक भाषा",delivery:"डिलिव्हरी / ट्रॅकिंग",catalogue:"कॅटलॉग / शोध",reminders:"SMS / आठवणी",whatsapp:"WhatsApp ऑर्डर",privacy:"गोपनीयता / नोंदी",integration:"इंटिग्रेशन",complexity:"निश्चित व्याप्तीचा आकार",gaps:"खुले निर्णय मर्यादा वाढवतात"}
+};
+function parseClientBudget(result){
+  const text = String(result.original_request||"");
+  const m = text.match(/budget[^0-9₹]{0,24}(?:rs\.?|inr|₹)?\s*([\d][\d,]*)\s*(?:-|–|to)?\s*([\d][\d,]*)?\s*(k|lakh|lac)?/i)
+         || text.match(/(?:spend|within)[^0-9₹]{0,16}(?:rs\.?|₹)?\s*([\d][\d,]*)\s*(?:-|–|to)?\s*([\d][\d,]*)?\s*(k|lakh|lac)?/i);
+  const num = (v,unit)=>{ if(!v) return 0; let n=parseFloat(String(v).replace(/,/g,"")); if(unit==="k") n*=1000; if(unit==="lakh"||unit==="lac") n*=100000; return n; };
+  if(m){ const lo=num(m[1],m[3]), hi=num(m[2],m[3]); const v=hi>lo?hi:lo; if(v>=3000) return Math.round(v); }
+  const money=((result.entities||{}).money||[]).map(x=>{ const mm=String(x).match(/([\d][\d,]*)\s*(k|lakh|lac)?/i); return mm?num(mm[1],mm[2]):0; }).filter(v=>v>=10000);
+  return money.length? Math.round(Math.max(...money)) : 0;
+}
+function estimateCost(result, score, opts){
+  const base = COST_BASE[result.project_type] || [20000,45000];
+  const confText = (result.confirmed||[]).map(c=>((c.text||"")+" "+(c.evidence||""))).join(" ").toLowerCase();
+  const factors = ["base"]; let featPct = 0;
+  for(const [key,pct,re] of COST_FEATURES){
+    if(key==="login" && /no login|without login|login (is )?not (needed|required)/.test(confText)) continue;
+    if(re.test(confText)){ featPct += pct; factors.push(key); }
+  }
+  featPct = Math.min(30, featPct);
+  const confCount = (result.confirmed||[]).length;
+  const complexity = 0.92 + Math.min(confCount,20)*0.01;
+  if(confCount>=7) factors.push("complexity");
+  const missingCount = (result.missing||[]).length;
+  if(missingCount>=4) factors.push("gaps");
+  const levelMult = {beginner:0.75, experienced:1, expert:1.4}[opts.level] || 1;
+  const rateScale = Math.max(0.3, Math.min(3.5, (opts.dayRate||3000)/3000));
+  const mid = ((base[0]+base[1])/2) * (1+featPct/100) * complexity * levelMult * rateScale * (1+(opts.contingency||0)/100);
+  const width = 0.18 + (score>=75?0.04 : score>=50?0.15 : score>=30?0.25 : 0.22);
+  const round500 = v=>Math.max(5000, Math.round(v/500)*500);
+  const low = round500(mid*(1-width)), high = round500(mid*(1+width));
+  const budget = parseClientBudget(result);
+  return { low, high, budget,
+    budgetState: !budget? "" : budget<low? "above" : budget>high? "below" : "within",
+    confidence: score>=75? "high" : score>=50? "medium" : "low",
+    factors: factors.slice(0,5) };
+}
 function App(){
   const [view,setView]=useState("new");
   const [text,setText]=useState(()=>{ try{ return localStorage.getItem("br_draft")||""; }catch(e){ return ""; } });
@@ -68,6 +144,8 @@ function App(){
   const [includeArchived,setIncludeArchived]=useState(false);
   const [sampleTag,setSampleTag]=useState("All");
   const [dayRate,setDayRate]=useState(()=>{ try{ return localStorage.getItem("br_day_rate")||""; }catch(e){ return ""; } });
+  const [costCont,setCostCont]=useState(()=>{ try{ const v=localStorage.getItem("br_cost_contingency"); return v===null? null : Math.max(0,Math.min(50,parseInt(v,10)||0)); }catch(e){ return null; } });
+  const [costLevel,setCostLevel]=useState(()=>{ try{ const v=localStorage.getItem("br_cost_level"); return ["beginner","experienced","expert"].includes(v)? v : "experienced"; }catch(e){ return "experienced"; } });
   const [selected,setSelected]=useState({});
   const [reminderDays,setReminderDays]=useState(()=>{ try{ const v=parseInt(localStorage.getItem("br_reminder_days")||"1",10); return [1,3,7].includes(v)?v:1; }catch(e){ return 1; } });
   const t=STR[uiLang]||STR.en;
@@ -81,6 +159,8 @@ function App(){
   useEffect(()=>{ try{ answers? localStorage.setItem("br_draft_answers",answers) : localStorage.removeItem("br_draft_answers"); }catch(e){} },[answers]);
   useEffect(()=>{ try{ localStorage.setItem("br_qa_answers",JSON.stringify(qaAnswers)); }catch(e){} },[qaAnswers]);
   useEffect(()=>{ try{ dayRate? localStorage.setItem("br_day_rate",dayRate) : localStorage.removeItem("br_day_rate"); }catch(e){} },[dayRate]);
+  useEffect(()=>{ try{ costCont===null? localStorage.removeItem("br_cost_contingency") : localStorage.setItem("br_cost_contingency",String(costCont)); }catch(e){} },[costCont]);
+  useEffect(()=>{ try{ localStorage.setItem("br_cost_level",costLevel); }catch(e){} },[costLevel]);
   useEffect(()=>{
     function onKey(e){
       const typing=/^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)||document.activeElement.isContentEditable;
@@ -241,6 +321,7 @@ function App(){
       "What we understood (confirmed):",...(result.confirmed.length?result.confirmed.map(c=>"- "+c.text):["- To be confirmed together."]),"",
       "Still to decide:",...(result.missing.length?result.missing.map(m=>"- "+m.question):["- Nothing — every decision is covered."]),"",
       ...(est?["Indicative effort: "+est.low_days+"–"+est.high_days+" working days (includes "+est.contingency_percent+"% contingency for open points; confidence: "+est.confidence+"). This is a planning range, not a final quote.",""]:[]),
+      ...(costEst?["Estimated cost: ₹"+costEst.low.toLocaleString("en-IN")+" – ₹"+costEst.high.toLocaleString("en-IN")+" ("+costEst.confidence+" confidence, includes "+contVal+"% contingency). Estimate only — not a quote. Final price depends on confirmed scope.",""]:[]),
       ...(costOk?["Indicative cost range: ₹"+Math.round(est.low_days*rate).toLocaleString("en-IN")+" – ₹"+Math.round(est.high_days*rate).toLocaleString("en-IN")+" at ₹"+rate.toLocaleString("en-IN")+"/day (includes "+est.contingency_percent+"% contingency). Indicative only — not a quote; taxes and third-party costs excluded.",""]:[]),
       "Next steps:",...(result.next_steps||[]).map(s=>"- "+s),"",
       "Prepared with BriefReady from your own request — nothing was invented; every confirmed item quotes your words."];
@@ -564,6 +645,10 @@ function App(){
             blockers: blockers, scope_items: result.confirmed.length,
             open_questions: result.missing.length, note:""};
   })());
+  const autoCont = result&&result.effort_estimate? Math.min(25, Math.round((result.effort_estimate.contingency_percent||0)/2)) : 10;
+  const contVal = costCont===null? autoCont : costCont;
+  const rateVal = (isFinite(rateNum)&&rateNum>0)? Math.min(10000,Math.max(500,rateNum)) : 3000;
+  const costEst = result? estimateCost(result, score, {dayRate:rateVal, contingency:contVal, level:costLevel}) : null;
   useEffect(()=>{ document.title = result? ("BriefReady — "+(briefTitle||score+"% ready")) : "BriefReady — Vague request in, clear brief out"; },[result,briefTitle,score]);
   const cmpAObj = history.find(h=>h.full===cmpA) || history[0];
   const cmpBObj = history.find(h=>h.full===cmpB) || history[1] || history[0];
@@ -781,6 +866,26 @@ function App(){
               {result.unclear.length>0 && <div style={{marginTop:6}}>🟠 {result.unclear.length} unclear point(s) hold the score down until the client clarifies them.</div>}
               {result.missing.length===0 && result.unclear.length===0 && <div style={{marginTop:6}}>🎉 Nothing is missing or unclear — this brief is ready to work from.</div>}
             </div>}
+          </div>}
+
+          {costEst && <div className="card costcard">
+            <div className="costhead"><h3>💰 {t.estCost}</h3><span className={"healthbadge "+(costEst.confidence==="high"?"good":costEst.confidence==="medium"?"mid":"low")}>{costEst.confidence==="high"?t.estConfHigh:costEst.confidence==="medium"?t.estConfMedium:t.estConfLow} {t.estConfidence}</span></div>
+            <div className="costrange">₹{costEst.low.toLocaleString("en-IN")} – ₹{costEst.high.toLocaleString("en-IN")}</div>
+            {costEst.budget>0 && <p className="costbudget">{t.estBudget}: <b>₹{costEst.budget.toLocaleString("en-IN")}</b> · {costEst.budgetState==="within"?t.estWithin:costEst.budgetState==="above"?t.estAbove:t.estBelow}</p>}
+            <div className="facts"><b>{t.estFactors}:</b>{costEst.factors.map(f=><span className="fact" key={f}>{(COST_FACTOR_LABEL[uiLang]||COST_FACTOR_LABEL.en)[f]||f}</span>)}</div>
+            <div className="costcontrols">
+              <label className="costctl"><span>{t.dayRate}{dayRate?"":" ("+t.estAuto+" ₹3,000)"}</span>
+                <span className="costctlrow"><input type="range" min="500" max="10000" step="100" value={rateVal} aria-label={t.dayRate} onChange={e=>setDayRate(e.target.value)}/>
+                <input type="number" min="500" max="10000" step="100" inputMode="numeric" aria-label={t.dayRate} value={dayRate||3000} onChange={e=>setDayRate(e.target.value.slice(0,9))}/></span></label>
+              <label className="costctl"><span>{t.estContingency}: <b>{contVal}%</b>{costCont===null?" ("+t.estAuto+")":""}</span>
+                <span className="costctlrow"><input type="range" min="0" max="50" step="1" value={contVal} aria-label={t.estContingency} onChange={e=>setCostCont(parseInt(e.target.value,10))}/></span></label>
+              <div className="costctl"><span>{t.estLevel}</span>
+                <span className="costlevels" role="group" aria-label={t.estLevel}>
+                  {[["beginner",t.estBeginner],["experienced",t.estExperienced],["expert",t.estExpert]].map(([v,label])=><button key={v} type="button" className={"ghost"+(costLevel===v?" on":"")} aria-pressed={costLevel===v} onClick={()=>setCostLevel(v)}>{label}</button>)}
+                </span></div>
+              <button type="button" className="ghost costreset" onClick={()=>{ setDayRate(""); setCostCont(null); setCostLevel("experienced"); }}>{t.estReset}</button>
+            </div>
+            <p className="costnote" style={{marginTop:10}}>{t.estDisclaimer}</p>
           </div>}
 
           <div className="card summarycard" style={{marginTop:14}}>

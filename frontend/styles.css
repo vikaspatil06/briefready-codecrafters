@@ -423,3 +423,31 @@
   @media(prefers-reduced-motion:reduce){.followBody,.followToggle .chev{transition:none}}
 
   body.fx-paused .aurora i,body.fx-paused .orb,body.fx-paused .side::before{animation-play-state:paused !important}
+
+  /* ---------- Automatic cost estimation card (14 Dec) ---------- */
+  .costcard{margin-top:14px;border-left:6px solid var(--violet)}
+  .costhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .costhead h3{margin:0}
+  .costhead .healthbadge{margin-left:auto}
+  .costrange{font-family:Sora,Inter,sans-serif;font-size:clamp(26px,4.5vw,36px);font-weight:800;letter-spacing:-.5px;margin:10px 0 2px;overflow-wrap:anywhere}
+  .costbudget{margin:4px 0 0;font-size:14px;color:var(--muted)}
+  .costbudget b{color:var(--ink)}
+  .costcontrols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 20px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+  .costctl{display:flex;flex-direction:column;gap:8px;font-size:13.5px;font-weight:600;min-width:0}
+  .costctlrow{display:flex;gap:10px;align-items:center;min-height:44px}
+  .costctlrow input[type=range]{flex:1;min-width:0;height:44px;accent-color:#7c3aed;cursor:pointer}
+  .costctlrow input[type=number]{width:104px;flex:none;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font:inherit;min-height:44px}
+  .costlevels{display:flex;gap:6px;flex-wrap:wrap;min-height:44px;align-items:center}
+  .costlevels button{flex:1 1 auto;min-height:44px;padding:10px 12px;font-size:13.5px;white-space:nowrap}
+  .costlevels button.on{background:linear-gradient(120deg,var(--indigo),var(--violet));color:#fff;border-color:transparent}
+  .costreset{align-self:end;min-height:44px;padding:10px 16px;font-size:13.5px;justify-self:start}
+  @media screen and (max-width:560px){
+    .costcontrols{grid-template-columns:1fr}
+    .costrange{font-size:27px}
+    .costctlrow input[type=number]{width:96px;font-size:16px}
+  }
+  @media print{
+    .costcontrols{display:none !important}
+    .costcard{break-inside:avoid}
+    body.print-questions .costcard{display:none !important}
+  }
