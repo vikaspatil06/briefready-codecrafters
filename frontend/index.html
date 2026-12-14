@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>BriefReady — Vague request in, clear brief out</title>
 <meta name="description" content="BriefReady turns a vague client request into a clear brief: confirmed requirements, unclear wording, missing decisions and the exact questions to ask next. English, Hindi, Marathi and Hinglish.">
 <meta name="theme-color" content="#4f46e5">
@@ -24,8 +24,6 @@
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="grain" aria-hidden="true"></div>
 <div class="orb o1" aria-hidden="true"></div><div class="orb o2" aria-hidden="true"></div><div class="orb o3" aria-hidden="true"></div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="gooFilter"><feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/><feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10"/></filter></defs></svg>
-<div id="goo" aria-hidden="true"></div>
 <div id="cursorRing" aria-hidden="true"></div>
 <div id="cursorDot" aria-hidden="true"></div>
 <a class="skip" href="#main">Skip to main content</a>
@@ -38,7 +36,8 @@ if("serviceWorker" in navigator && (location.protocol==="https:"||location.hostn
 <script src="data.js"></script>
 <script type="text/babel" src="app.js"></script>
 <script>
-/* BriefReady premium FX layer — liquid cursor, 3D tilt, magnetic buttons, spotlight.
+/* BriefReady FX layer — simple dot+ring cursor (dot tracks 1:1, ring eases
+   via transform only), 3D tilt, magnetic buttons, spotlight.
    Pure decoration: pointer-events none, touch + reduced-motion safe. */
 function startFx(){
   var fine = window.matchMedia("(hover:hover) and (pointer:fine)").matches;
@@ -47,28 +46,28 @@ function startFx(){
   document.body.classList.add("has-cursor");
 
   var dot=document.getElementById("cursorDot"),
-      ring=document.getElementById("cursorRing"),
-      goo=document.getElementById("goo");
-  var mx=innerWidth/2, my=innerHeight/2;          // mouse
-  var rx=mx, ry=my;                               // ring (spring)
-  var blobs=[];
-  var N=7;
-  for(var i=0;i<N;i++){
-    var b=document.createElement("b");
-    var size=34-i*3.4;
-    b.style.width=size+"px"; b.style.height=size+"px";
-    b.style.opacity=(0.85-i*0.1);
-    goo.appendChild(b);
-    blobs.push({el:b,x:mx,y:my});
+      ring=document.getElementById("cursorRing");
+  var mx=innerWidth/2, my=innerHeight/2;   // pointer (dot: exact, no smoothing)
+  var rx=mx, ry=my, rs=1, ts=1;            // ring position/scale + target scale
+  var raf=0;
+
+  function frame(){
+    rx+=(mx-rx)*0.22; ry+=(my-ry)*0.22; rs+=(ts-rs)*0.22;
+    ring.style.transform="translate3d("+rx+"px,"+ry+"px,0) translate(-50%,-50%) scale("+rs.toFixed(3)+")";
+    if(Math.abs(mx-rx)>0.1||Math.abs(my-ry)>0.1||Math.abs(ts-rs)>0.005) raf=requestAnimationFrame(frame);
+    else raf=0;
   }
-  var hovering=false, pressing=false;
+  function wake(){ if(!raf) raf=requestAnimationFrame(frame); }
 
   addEventListener("mousemove",function(e){
     mx=e.clientX; my=e.clientY;
-    dot.style.transform="translate("+(mx-4)+"px,"+(my-4)+"px)";
+    dot.style.transform="translate3d("+mx+"px,"+my+"px,0) translate(-50%,-50%)";
     var t=e.target;
-    hovering=!!(t.closest&&t.closest("button,a,select,label,.histitem,.check,input[type=checkbox],[contenteditable]"));
-    ring.classList.toggle("grow",hovering);
+    var textField=!!(t.closest&&t.closest("textarea,input[type=text],input[type=number],.search,[contenteditable]"));
+    document.body.classList.toggle("cursor-text",textField);
+    var interactive=!!(t.closest&&t.closest("button,a,select,label,.histitem,.check,input[type=checkbox]"));
+    ts=textField?1:(interactive?1.55:1);
+    wake();
     /* spotlight coordinates for glass cards */
     var card=t.closest&&t.closest(".card,.panel,.stat");
     if(card){
@@ -92,10 +91,10 @@ function startFx(){
     }
   },{passive:true});
 
-  addEventListener("mousedown",function(){pressing=true;ring.classList.add("press");});
-  addEventListener("mouseup",function(){pressing=false;ring.classList.remove("press");});
-  document.addEventListener("mouseleave",function(){dot.style.opacity=0;ring.style.opacity=0;goo.style.opacity=0;});
-  document.addEventListener("mouseenter",function(){dot.style.opacity=1;ring.style.opacity=1;goo.style.opacity=1;});
+  addEventListener("mousedown",function(){ ts=0.85; wake(); });
+  addEventListener("mouseup",function(){ ts=1; wake(); });
+  document.addEventListener("mouseleave",function(){ dot.style.opacity=0; ring.style.opacity=0; });
+  document.addEventListener("mouseenter",function(){ dot.style.opacity=1; ring.style.opacity=1; });
 
   /* reset tilt / magnetic when leaving the element */
   document.addEventListener("mouseout",function(e){
@@ -106,22 +105,6 @@ function startFx(){
     var btn=t.closest("button");
     if(btn&&!(e.relatedTarget&&btn.contains(e.relatedTarget))) btn.style.transform="";
   });
-
-  (function loop(){
-    if(document.hidden){ requestAnimationFrame(loop); return; }
-    /* spring ring */
-    rx+=(mx-rx)*0.16; ry+=(my-ry)*0.16;
-    ring.style.transform="translate("+(rx-ring.offsetWidth/2)+"px,"+(ry-ring.offsetHeight/2)+"px)";
-    /* liquid blob chain — each chases the previous, goo filter merges them */
-    var px=mx, py=my;
-    for(var i=0;i<blobs.length;i++){
-      var b=blobs[i], k=0.34-i*0.032;
-      b.x+=(px-b.x)*k; b.y+=(py-b.y)*k;
-      b.el.style.transform="translate("+(b.x-b.el.offsetWidth/2)+"px,"+(b.y-b.el.offsetHeight/2)+"px)";
-      px=b.x; py=b.y;
-    }
-    requestAnimationFrame(loop);
-  })();
 }
 if(window.requestIdleCallback) requestIdleCallback(startFx,{timeout:1200});
 else setTimeout(startFx,350);
